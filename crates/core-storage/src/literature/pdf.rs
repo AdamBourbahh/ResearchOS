@@ -1,6 +1,7 @@
 use std::{
     fs::{self, File},
     io::{Read, Seek, SeekFrom, Write},
+    panic::AssertUnwindSafe,
     path::{Path, PathBuf},
     sync::atomic::Ordering,
     time::UNIX_EPOCH,
@@ -20,13 +21,13 @@ use crate::{Result, StorageError};
 const MAX_RANGE: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Stamp {
-    size: u64,
-    modified: String,
+pub(super) struct Stamp {
+    pub(super) size: u64,
+    pub(super) modified: String,
 }
 
 impl Stamp {
-    fn read(meta: fs::Metadata) -> Result<Self> {
+    pub(super) fn read(meta: fs::Metadata) -> Result<Self> {
         let modified = meta.modified()?.duration_since(UNIX_EPOCH).map_or_else(
             |error| format!("-{}", error.duration().as_nanos()),
             |time| time.as_nanos().to_string(),
@@ -43,6 +44,71 @@ pub(super) struct OpenPdf {
     file: File,
     path: PathBuf,
     stamp: Stamp,
+}
+
+/// `pdf_index.status` written before extraction starts.
+const ATTEMPTING: &str = "attempting";
+const INTERRUPTED: &str = "PDF text extraction did not finish (the app closed or crashed while \
+     reading this file). Replace the file to try again.";
+/// Suffix of the `search_docs.ref_id` of a paper's PDF text document.
+pub(super) const PDF_DOC_SUFFIX: &str = "#pdf";
+/// Stack of the PDF parser thread: lopdf recurses on nested objects.
+const PARSER_STACK: usize = 64 * 1024 * 1024;
+
+/// PDF text extractor signature (a seam so tests can inject crashing extractors).
+pub(super) type Extractor =
+    fn(&Path, &dyn Fn() -> bool) -> std::result::Result<pdf::ExtractedPdf, String>;
+
+/// The production [`Extractor`].
+pub(super) fn extract_text(
+    path: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> std::result::Result<pdf::ExtractedPdf, String> {
+    pdf::extract(path, cancelled)
+}
+
+/// Run PDF parsing on a dedicated thread with a large stack; a panic becomes an error.
+fn isolated<T: Send>(
+    work: impl FnOnce() -> std::result::Result<T, String> + Send,
+) -> std::result::Result<T, String> {
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .name("ros-pdf-parse".into())
+            .stack_size(PARSER_STACK)
+            .spawn_scoped(scope, || {
+                std::panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|panic| {
+                    Err(format!(
+                        "PDF parser crashed: {}",
+                        super::panic_message(panic.as_ref())
+                    ))
+                })
+            })
+            .map_err(|err| format!("Unable to start the PDF parser: {err}"))?;
+        worker
+            .join()
+            .unwrap_or_else(|_| Err("PDF parser crashed".into()))
+    })
+}
+
+/// Outcome of indexing one PDF file, as stored in `pdf_index` / `pdf_pages`.
+struct Record {
+    digest: String,
+    status: &'static str,
+    message: Option<String>,
+    page_count: Option<u32>,
+    pages: Vec<(u32, String)>,
+}
+
+impl Record {
+    fn failed(digest: String, message: String) -> Self {
+        Self {
+            digest,
+            status: "failed",
+            message: Some(message),
+            page_count: None,
+            pages: Vec::new(),
+        }
+    }
 }
 
 fn fingerprint(file: &mut File) -> Result<String> {
@@ -100,6 +166,7 @@ impl Literature {
             "SELECT status, message FROM pdf_index WHERE cite_key=?1 AND path=?2 AND size=?3 AND mtime_ns=?4",
         )?.query_row(params![key.as_str(), relative, stamp.size as i64, stamp.modified], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let (pdf_status, pdf_message) = match row {
+            Some((status, _)) if status == ATTEMPTING => (PdfStatus::Pending, None),
             Some((status, message)) => (
                 match status.as_str() {
                     "indexed" => PdfStatus::Indexed,
@@ -124,15 +191,13 @@ impl Literature {
             self.check_active()?;
             let key = &paper.cite_key;
             let Some(path) = self.pdf_path(&paper) else {
-                let mut writer = self.index.writer.lock();
-                let tx = writer.transaction()?;
-                let removed = tx
+                // The pdf_index_ad trigger drops the PDF text search document as well.
+                let removed = self
+                    .index
+                    .writer
+                    .lock()
                     .prepare_cached("DELETE FROM pdf_index WHERE cite_key=?1")?
                     .execute([key.as_str()])?;
-                if removed > 0 {
-                    Self::refresh_paper_search(&tx, key)?;
-                }
-                tx.commit()?;
                 if removed > 0 {
                     event(emit, EntityRef::Paper { key: key.clone() });
                 }
@@ -144,32 +209,77 @@ impl Literature {
                 .to_string_lossy()
                 .replace('\\', "/");
             let stamp = Stamp::read(fs::metadata(&path)?)?;
-            let current: bool = self.index.reader.lock().prepare_cached(
-                "SELECT EXISTS(SELECT 1 FROM pdf_index WHERE cite_key=?1 AND path=?2 AND size=?3 AND mtime_ns=?4)",
-            )?.query_row(params![key.as_str(), relative, stamp.size as i64, stamp.modified], |row| row.get(0))?;
-            if current {
-                continue;
+            let known: Option<String> = self.index.reader.lock().prepare_cached(
+                "SELECT status FROM pdf_index WHERE cite_key=?1 AND path=?2 AND size=?3 AND mtime_ns=?4",
+            )?.query_row(params![key.as_str(), relative, stamp.size as i64, stamp.modified], |row| row.get(0)).optional()?;
+            match known.as_deref() {
+                Some(ATTEMPTING) => {
+                    // The previous process ended while extracting this exact file.
+                    let updated = self
+                        .index
+                        .writer
+                        .lock()
+                        .prepare_cached(
+                            "UPDATE pdf_index SET status='failed', message=?2
+                             WHERE cite_key=?1 AND status='attempting'",
+                        )?
+                        .execute(params![key.as_str(), INTERRUPTED])?;
+                    if updated > 0 {
+                        event(emit, EntityRef::Paper { key: key.clone() });
+                    }
+                    continue;
+                }
+                Some(_) => continue,
+                None => {}
             }
             let digest = File::open(&path)
                 .map_err(StorageError::from)
                 .and_then(|mut file| fingerprint(&mut file));
-            let (digest, status, pages, message) = match digest {
+            let record = match digest {
+                Err(error) => Record::failed(String::new(), error.to_string()),
                 Ok(digest) => {
-                    match pdf::extract(&path, || self.cancelled.load(Ordering::Acquire)) {
-                        Ok(extracted) => {
-                            let status = if extracted.pages.is_empty() {
+                    // Written first so a crash that takes the process down is recorded
+                    // and the same file is not retried at every launch.
+                    let marker = Record {
+                        digest: digest.clone(),
+                        status: ATTEMPTING,
+                        message: None,
+                        page_count: None,
+                        pages: Vec::new(),
+                    };
+                    if !self.write_pdf_record(key, &path, &relative, &stamp, &marker)? {
+                        continue;
+                    }
+                    let extract = self.extract;
+                    let cancelled = || self.cancelled.load(Ordering::Acquire);
+                    let outcome = isolated(|| extract(&path, &cancelled));
+                    if cancelled() {
+                        // Closing the workspace interrupts extraction; that is not a crash.
+                        self.index
+                            .writer
+                            .lock()
+                            .prepare_cached(
+                                "DELETE FROM pdf_index WHERE cite_key=?1 AND status='attempting'",
+                            )?
+                            .execute([key.as_str()])?;
+                        return self.check_active();
+                    }
+                    match outcome {
+                        Ok(extracted) => Record {
+                            digest,
+                            status: if extracted.pages.is_empty() {
                                 "noText"
                             } else {
                                 "indexed"
-                            };
-                            (digest, status, extracted.pages, extracted.message)
-                        }
-                        Err(message) => (digest, "failed", Vec::new(), Some(message)),
+                            },
+                            message: extracted.message,
+                            page_count: Some(extracted.page_count),
+                            pages: extracted.pages,
+                        },
+                        Err(message) => Record::failed(digest, message),
                     }
                 }
-                Err(error) => (String::new(), "failed", Vec::new(), Some(error.to_string())),
             };
-            self.check_active()?;
             if !fs::metadata(&path)
                 .ok()
                 .and_then(|meta| Stamp::read(meta).ok())
@@ -178,38 +288,66 @@ impl Literature {
                 self.request_scan();
                 continue;
             }
-            let mut writer = self.index.writer.lock();
-            let tx = writer.transaction()?;
-            let Ok(live) = super::paper_from(&tx, key) else {
-                continue;
-            };
-            if self.pdf_path(&live).as_ref() != Some(&path) {
-                continue;
+            if self.write_pdf_record(key, &path, &relative, &stamp, &record)? {
+                event(emit, EntityRef::Paper { key: key.clone() });
             }
-            tx.prepare_cached("DELETE FROM pdf_index WHERE cite_key=?1")?
-                .execute([key.as_str()])?;
-            tx.prepare_cached("INSERT INTO pdf_index VALUES(?1,?2,?3,?4,?5,?6,?7)")?
-                .execute(params![
-                    key.as_str(),
-                    relative,
-                    stamp.size as i64,
-                    stamp.modified,
-                    digest,
-                    status,
-                    message
-                ])?;
-            {
-                let mut insert = tx.prepare_cached("INSERT INTO pdf_pages VALUES(?1,?2,?3)")?;
-                for (page, body) in pages {
-                    insert.execute(params![key.as_str(), page, body])?;
-                }
-            }
-            Self::refresh_paper_search(&tx, key)?;
-            tx.commit()?;
-            drop(writer);
-            event(emit, EntityRef::Paper { key: key.clone() });
         }
         Ok(())
+    }
+
+    /// Replace the `pdf_index` row of `key` (and its pages and PDF text search document)
+    /// when the paper still resolves to `path`. Returns whether it was written.
+    fn write_pdf_record(
+        &self,
+        key: &CiteKey,
+        path: &Path,
+        relative: &str,
+        stamp: &Stamp,
+        record: &Record,
+    ) -> Result<bool> {
+        let mut writer = self.index.writer.lock();
+        let tx = writer.transaction()?;
+        let Ok(live) = super::paper_from(&tx, key) else {
+            return Ok(false);
+        };
+        if self.pdf_path(&live).as_deref() != Some(path) {
+            return Ok(false);
+        }
+        tx.prepare_cached("DELETE FROM pdf_index WHERE cite_key=?1")?
+            .execute([key.as_str()])?;
+        tx.prepare_cached(
+            "INSERT INTO pdf_index(cite_key, path, size, mtime_ns, fingerprint, status, message, pages)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+        )?
+        .execute(params![
+            key.as_str(),
+            relative,
+            stamp.size as i64,
+            stamp.modified,
+            record.digest,
+            record.status,
+            record.message,
+            record.page_count
+        ])?;
+        if !record.pages.is_empty() {
+            let mut insert = tx.prepare_cached("INSERT INTO pdf_pages VALUES(?1,?2,?3)")?;
+            let mut body = String::new();
+            for (page, text) in &record.pages {
+                insert.execute(params![key.as_str(), page, text])?;
+                if !body.is_empty() {
+                    body.push('\n');
+                }
+                body.push_str(text);
+            }
+            // PDF text is its own search document so .bib edits never re-tokenise it.
+            tx.prepare_cached(
+                "INSERT INTO search_docs(kind, ref_id, title, body) VALUES ('paper', ?1, '', ?2)
+                 ON CONFLICT(kind, ref_id) DO UPDATE SET title = excluded.title, body = excluded.body",
+            )?
+            .execute(params![format!("{key}{PDF_DOC_SUFFIX}"), body])?;
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn pdf_find(&self, key: &CiteKey, query: &str) -> Result<Vec<PdfMatch>> {
@@ -319,7 +457,9 @@ impl Literature {
             return Err(invalid("PDF exceeds the 100 MiB limit"));
         }
         temp.flush()?;
-        let document = pdf::open(temp.path()).map_err(invalid)?;
+        let temp_path = temp.path().to_path_buf();
+        let title = isolated(|| pdf::open(&temp_path).map(|document| pdf::title(&document)))
+            .map_err(invalid)?;
         let digest = fingerprint(temp.as_file_mut())?;
         if let Some(key) = key {
             let paper = self.paper(key)?;
@@ -376,7 +516,7 @@ impl Literature {
         .parse()?;
         let mut paper = Paper {
             cite_key: key,
-            title: pdf::title(&document).unwrap_or_else(|| stem.chars().take(500).collect()),
+            title: title.unwrap_or_else(|| stem.chars().take(500).collect()),
             authors: Vec::new(),
             year: None,
             venue: None,
@@ -445,12 +585,75 @@ impl Literature {
         Ok((revision, items))
     }
 
+    /// Check a new highlight's PDF fingerprint and page against the index entry of the
+    /// paper's current PDF. Only a file whose stamp is not indexed (changed or still
+    /// pending) is hashed and parsed. Returns the validated file and its stamp.
+    fn validate_anchor_pdf(
+        &self,
+        key: &CiteKey,
+        expected: &str,
+        page: u32,
+    ) -> Result<(PathBuf, Stamp)> {
+        let paper = self.paper(key)?;
+        let path = self
+            .pdf_path(&paper)
+            .ok_or_else(|| StorageError::NotFound(format!("PDF for @{key}")))?;
+        let relative = path
+            .strip_prefix(&self.root)
+            .map_err(invalid)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let stamp = Stamp::read(fs::metadata(&path)?)?;
+        let stored: Option<(String, u32)> = self
+            .index
+            .reader
+            .lock()
+            .prepare_cached(
+                "SELECT fingerprint, pages FROM pdf_index
+                 WHERE cite_key=?1 AND path=?2 AND size=?3 AND mtime_ns=?4
+                   AND status IN ('indexed','noText') AND pages IS NOT NULL AND fingerprint<>''",
+            )?
+            .query_row(
+                params![key.as_str(), relative, stamp.size as i64, stamp.modified],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let (digest, pages) = match stored {
+            Some(known) => known,
+            None => {
+                let digest = fingerprint(&mut File::open(&path)?)?;
+                let pages =
+                    isolated(|| pdf::open(&path).map(|document| document.get_pages().len()))
+                        .map_err(invalid)?;
+                if Stamp::read(fs::metadata(&path)?)? != stamp {
+                    return Err(pdf_changed());
+                }
+                (digest, u32::try_from(pages).unwrap_or(u32::MAX))
+            }
+        };
+        if expected != digest {
+            return Err(pdf_changed());
+        }
+        if page == 0 || page > pages {
+            return Err(invalid("Invalid PDF page"));
+        }
+        Ok((path, stamp))
+    }
+
     pub fn edit_highlight(
         &self,
         key: &CiteKey,
         expected: &str,
         edit: HighlightEdit,
     ) -> Result<HighlightPage> {
+        // Anchor validation (possibly hashing and parsing the PDF) happens before taking
+        // the mutation lock; under the lock only the cheap file stamp is re-checked.
+        let anchor = match &edit {
+            HighlightEdit::Add {
+                fingerprint, page, ..
+            } => Some(self.validate_anchor_pdf(key, fingerprint, *page)?),
+            _ => None,
+        };
         let _guard = self.mutations.lock();
         self.check_ready()?;
         let paper = self.paper(key)?;
@@ -465,18 +668,15 @@ impl Literature {
                 rects,
                 text,
             } => {
-                let path = self
-                    .pdf_path(&paper)
-                    .ok_or_else(|| StorageError::NotFound(format!("PDF for @{key}")))?;
-                if expected_pdf != fingerprint(&mut File::open(&path)?)? {
+                let still_valid = anchor.is_some_and(|(path, stamp)| {
+                    self.pdf_path(&paper).as_ref() == Some(&path)
+                        && fs::metadata(&path)
+                            .ok()
+                            .and_then(|meta| Stamp::read(meta).ok())
+                            .is_some_and(|now| now == stamp)
+                });
+                if !still_valid {
                     return Err(pdf_changed());
-                }
-                if !pdf::open(&path)
-                    .map_err(invalid)?
-                    .get_pages()
-                    .contains_key(&page)
-                {
-                    return Err(invalid("Invalid PDF page"));
                 }
                 let highlight = Highlight {
                     id: uuid::Uuid::new_v4().to_string(),

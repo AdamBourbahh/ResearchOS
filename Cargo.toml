@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 # Crates join this list in the phase that implements them (see docs/ARCHITECTURE.md).
-members = ["crates/core-domain", "crates/core-parse", "crates/core-storage", "crates/core-lab", "src-tauri"]
+members = ["crates/core-domain", "crates/core-parse", "crates/core-storage", "crates/core-lab", "crates/core-literature", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

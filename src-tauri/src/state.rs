@@ -108,12 +108,14 @@ impl Active {
             .spawn(move || {
                 let started = std::time::Instant::now();
                 sink.emit(IndexEvent::ScanStarted);
-                let mut result = scan_index.full_scan(&mut |done, total| {
-                    sink.emit(IndexEvent::ScanProgress { done, total })
-                });
-                if result.is_ok() {
-                    scan_lit.finish_initial_scan();
-                }
+                let mut result = initial_scan(
+                    || {
+                        scan_index.full_scan(&mut |done, total| {
+                            sink.emit(IndexEvent::ScanProgress { done, total })
+                        })
+                    },
+                    || scan_lit.finish_initial_scan(),
+                );
                 match scan_lab.scan(&[], &mut |done, total| {
                     sink.emit(IndexEvent::ScanProgress { done, total })
                 }) {
@@ -164,6 +166,15 @@ impl Active {
             _lab_watcher: lab_watcher,
         })
     }
+}
+
+/// Run the initial full scan, then release literature reconciliation whatever the outcome:
+/// a failed scan leaves a partial cache, but literature must not stay locked for the whole
+/// session. The caller surfaces the error (`IndexEvent::Error`).
+fn initial_scan<T, E>(scan: impl FnOnce() -> Result<T, E>, ready: impl FnOnce()) -> Result<T, E> {
+    let result = scan();
+    ready();
+    result
 }
 
 #[derive(Debug)]
@@ -238,6 +249,20 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_initial_scan_still_makes_literature_ready() {
+        let dir = tempfile::tempdir().expect("temp");
+        let index = Arc::new(Index::open(dir.path()).expect("index"));
+        let lit = core_storage::literature::Literature::start(index, |_| {}).expect("literature");
+        let result: Result<(), &str> =
+            initial_scan(|| Err("disk I/O error"), || lit.finish_initial_scan());
+        assert_eq!(result, Err("disk I/O error"));
+        lit.sota_create("bench", "Bench", None)
+            .expect("literature accepts edits after a failed scan");
+        lit.close();
+    }
+
     #[test]
     fn command_registration_during_workspace_open_is_retained() {
         let dir = tempfile::tempdir().expect("temp");
