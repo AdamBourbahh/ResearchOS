@@ -1,40 +1,38 @@
 # STATE - ResearchOS
 
-Phase **4 complete, awaiting review** (2026-11-30)
-SQLite schema v4 | binary IPC v1
+Phase **4 complete after review fixes - awaiting approval** (2026-11-30)
+SQLite schema v5 | binary IPC v1
 
 ## Done
-
-- P0–P2 built the domain, workspace registry, FTS5 and fuzzy index, watcher, Tauri shell,
-  split panes, palette, Markdown and BibTeX parsing, CodeMirror and KaTeX editor,
-  autosave, conflicts, links, completion, backlinks, and Canvas knowledge graph.
-- P3 added streaming and mmap ingestion, Rust LTTB and bands, ROS1 binary charts,
-  run ledger and diffs, hypothesis registry, LaTeX export, and live embeds.
-- P4 adds arXiv metadata and PDF downloads, Crossref DOI metadata and references,
-  native BibTeX and PDF import, and background indexing of PDF text.
-- The bundled PDF.js reader supports page search and revision-aware highlights.
-  Highlight links reopen the exact saved selection after restart.
-- Virtualized SOTA matrices support typed edits in the app, live note embeds, and
-  LaTeX export. The citation graph shows Crossref references and manual typed edges.
-- Release build, fmt, Clippy, TypeScript, frozen installs, and binding drift passed.
-  Tests passed across Rust (281), UI (153), and release-app E2E (P4 29, P3 17, P2 11).
-- Rust fixtures cover managed imports and provider responses. Picker selection remains manual.
-  Usage is documented in `docs/literature.md` and `docs/lab.md`.
+- P0-P2: domain, workspace registry, FTS5+fuzzy index, watcher, Tauri shell, split panes,
+  palette, Markdown/BibTeX parsing, CodeMirror+KaTeX editor, autosave/conflicts, links,
+  completion, backlinks, Canvas knowledge graph.
+- P3 (Codex): core-lab ingestion (anonymous-mmap snapshots, no file mapping of live logs),
+  Rust LTTB/EMA/bands, ROS1 binary charts, run ledger/diffs, hypotheses, LaTeX, live embeds.
+- P4 (Codex): arXiv/Crossref import, PDF download/import, background PDF text index,
+  PDF.js reader with fingerprint-gated highlights, SOTA matrices, citation graph.
+- Review of P3/P4 (2026-11-30) fixed 4 high + 7 medium + 5 low findings:
+  sparse metrics now drawable; live logs tolerate partial last lines (kept when the file is
+  quiescent >= 2 s); meta.json extra keys allowed; per-column series LRU (no re-read on
+  zoom); crash-isolated PDF extraction (64 MiB stack, catch_unwind, failed marker, no
+  retry per stamp); PDF text as separate search docs; lighter highlight saves; arXiv limiter
+  released after headers; TeX-preserving BibTeX export; import rebases file links; DOI
+  aliases; providers moved to `crates/core-literature`; lab embeds no longer remount.
+- Gate: fmt, clippy, 309 Rust + 158 UI tests, bindings drift, release build;
+  real-app E2E 56/56 (P2 11, P3 16, P4 29); 44 commands consistent.
 
 ## Measured on this PC
-
-- First paint 324.0 ms median and 349.6 ms max over seven runs (<400 ms).
-- Search across 50,000 notes took 5.17 ms p95 (<15 ms).
-- Charts sustained 145.5 FPS (120 target) from eight 1M-row sources at 1.54 ms/frame CPU.
-- Idle RAM was 181.0 MB private total (7.9 MB app), above the owner-deferred 120 MB budget.
-- P3 CSV baseline for 1M rows and 3 columns was 37.2 ms median and 47.9 ms max (<300 ms).
+- Search 50k notes p95 4.6 ms (<15). CSV 1M rows median 34 ms (<300).
+- Charts: 8 x 1M-row runs, renderer 1.49 ms/frame (<8.3 for 120 FPS); 146 redraws/s on 144 Hz.
+- First paint 324 ms median (Codex run). Idle RAM ~181 MB vs 120 MB budget (deferred).
 
 ## Open issues
+- Superpowers needs the `claude` CLI. Tauri pinned 2.12.x (gtk 0.19 / dialog plugin).
+- Deleted notes keep their editor buffer. NoteEditor chunk 206 KB gz.
+- Search can't match one term in paper metadata and another in its PDF text (separate docs).
+- PDF hard-killed mid-extraction stays "failed" until the file changes.
+- core-storage has unused deps (blake3, url, uuid) without the `pdf` feature.
 
-- Superpowers requires the `claude` CLI. Tauri stays on 2.12.x pending GTK compatibility.
-- Deleted notes keep their editor buffer. The lazy NoteEditor chunk is 206 KB gzipped.
-
-## Next after review
-
-Start Phase 5 with `AgentAdapter` plus SSE provider adapters. Then add PTY CLI bridges,
-keystore, MCP permissions, context composer, token estimates, cache tracking, and cost ledger.
+## Next after approval
+Phase 5: AgentAdapter + SSE adapters, PTY CLI bridges, keystore, MCP permissions,
+context composer, token estimates, cache tracking, cost ledger.
