@@ -3,6 +3,7 @@
 //! No Tauri dependency: `src-tauri` wraps these in thin commands.
 
 pub mod adapter;
+pub mod cli;
 pub mod context;
 pub mod http;
 pub mod hub;

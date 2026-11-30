@@ -1,0 +1,186 @@
+//! ResearchOS MCP server: exposes a workspace's notes, literature and lab data to external
+//! agents (Claude Code, Codex, ...) over stdio JSON-RPC 2.0 (newline-delimited).
+//!
+//! * [`server`]: the JSON-RPC session (`initialize`, `ping`, `tools/list`, `tools/call`).
+//! * [`permissions`]: per-workspace tool toggles stored in the app data dir.
+//! * Tool policy: read tools are on unless disabled; write tools additionally need
+//!   `agentRules.allowWriteTools = true`. `agentRules.denyPaths` globs are enforced for
+//!   every tool that returns file-derived content. Policy is re-read on every request,
+//!   so toggles take effect without restarting the server.
+//!
+//! The protocol is hand-rolled (it is a few hundred lines) instead of using `rmcp`, which
+//! would pull an async runtime and macro stack into a synchronous, single-client server.
+
+mod deny;
+pub mod permissions;
+pub mod server;
+mod tools;
+
+pub use permissions::Permissions;
+pub use server::Server;
+
+use std::path::Path;
+
+use core_domain::{IpcError, IpcErrorCode, McpToolInfo, WorkspaceId};
+
+/// Server name reported in `initialize`.
+pub const SERVER_NAME: &str = "researchos";
+/// Protocol versions this server speaks, newest first.
+pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+/// Every tool result is capped to this many bytes (a truncation marker is appended).
+pub const OUTPUT_CAP: usize = 200 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub enum McpError {
+    #[error("i/o error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("invalid permissions file: {0}")]
+    Permissions(String),
+    #[error("invalid workspace config: {0}")]
+    Config(String),
+    #[error("unknown MCP tool {0:?}")]
+    UnknownTool(String),
+    #[error(transparent)]
+    Storage(#[from] core_storage::StorageError),
+    #[error(transparent)]
+    Lab(#[from] core_lab::LabError),
+}
+
+impl From<McpError> for IpcError {
+    fn from(e: McpError) -> Self {
+        match e {
+            McpError::Storage(e) => e.into(),
+            McpError::Lab(e) => e.into(),
+            McpError::Io(_) => IpcError::new(IpcErrorCode::Io, e.to_string()),
+            McpError::Permissions(_) | McpError::Config(_) => {
+                IpcError::new(IpcErrorCode::Parse, e.to_string())
+            }
+            McpError::UnknownTool(_) => IpcError::new(IpcErrorCode::NotFound, e.to_string()),
+        }
+    }
+}
+
+/// Static description of one tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// Write tools also require `agentRules.allowWriteTools`.
+    pub write: bool,
+}
+
+/// All tools the server implements, in `tools/list` order.
+pub fn tool_catalog() -> Vec<ToolSpec> {
+    tools::CATALOG.to_vec()
+}
+
+/// Tool rows for `McpStatus`: `enabled` is the user's toggle (write tools additionally
+/// need `agentRules.allowWriteTools` to be offered to agents).
+pub fn tool_infos(permissions: &Permissions, workspace: &WorkspaceId) -> Vec<McpToolInfo> {
+    tools::CATALOG
+        .iter()
+        .map(|t| McpToolInfo {
+            name: t.name.into(),
+            description: t.description.into(),
+            write: t.write,
+            enabled: permissions.is_enabled(workspace, t.name),
+        })
+        .collect()
+}
+
+/// Command line that starts the stdio server for a workspace.
+pub fn server_command(exe: &Path, workspace_root: &Path, permissions: &Path) -> Vec<String> {
+    vec![
+        exe.to_string_lossy().into_owned(),
+        "--workspace".into(),
+        workspace_root.to_string_lossy().into_owned(),
+        "--permissions".into(),
+        permissions.to_string_lossy().into_owned(),
+    ]
+}
+
+/// Ready-to-paste MCP client config: `{"mcpServers":{"researchos":{"command":..,"args":[..]}}}`.
+pub fn client_config_json(exe: &Path, workspace_root: &Path, permissions: &Path) -> String {
+    let mut argv = server_command(exe, workspace_root, permissions);
+    let command = argv.remove(0);
+    let config = serde_json::json!({
+        "mcpServers": {
+            SERVER_NAME: { "command": command, "args": argv }
+        }
+    });
+    // A `Value` built from strings always serialises.
+    serde_json::to_string_pretty(&config).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_and_infos() {
+        let names: Vec<_> = tool_catalog().iter().map(|t| t.name).collect();
+        assert_eq!(
+            names,
+            [
+                "search_notes",
+                "read_note",
+                "backlinks",
+                "list_papers",
+                "read_paper",
+                "query_sota",
+                "list_runs",
+                "run_metrics",
+                "diff_runs",
+                "list_hypotheses",
+                "get_highlight",
+                "append_hypothesis",
+                "append_to_note"
+            ]
+        );
+        let writes: Vec<_> = tool_catalog()
+            .into_iter()
+            .filter(|t| t.write)
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(writes, ["append_hypothesis", "append_to_note"]);
+        let ws: WorkspaceId = "ws-1".parse().expect("id");
+        let mut p = Permissions::default();
+        p.set(&ws, "read_note", false);
+        let infos = tool_infos(&p, &ws);
+        assert_eq!(infos.len(), 13);
+        assert!(!infos.iter().find(|i| i.name == "read_note").expect("t").enabled);
+        assert!(infos.iter().find(|i| i.name == "search_notes").expect("t").enabled);
+    }
+
+    #[test]
+    fn client_config_shape() {
+        let json = client_config_json(
+            Path::new("/app/researchos-mcp"),
+            Path::new("/ws/thesis"),
+            Path::new("/data/mcp-permissions.json"),
+        );
+        let v: serde_json::Value = serde_json::from_str(&json).expect("json");
+        assert_eq!(v["mcpServers"]["researchos"]["command"], "/app/researchos-mcp");
+        assert_eq!(
+            v["mcpServers"]["researchos"]["args"],
+            serde_json::json!([
+                "--workspace",
+                "/ws/thesis",
+                "--permissions",
+                "/data/mcp-permissions.json"
+            ])
+        );
+        assert_eq!(
+            server_command(Path::new("x"), Path::new("w"), Path::new("p")),
+            ["x", "--workspace", "w", "--permissions", "p"]
+        );
+    }
+
+    #[test]
+    fn errors_map_to_ipc() {
+        let e: IpcError = McpError::UnknownTool("x".into()).into();
+        assert_eq!(e.code, IpcErrorCode::NotFound);
+        let e: IpcError = McpError::Permissions("bad".into()).into();
+        assert_eq!(e.code, IpcErrorCode::Parse);
+    }
+}

@@ -1,0 +1,7 @@
+{"model":"gpt-5","sandbox":"read-only","provider":"openai"}
+{"id":"0","msg":{"type":"session_configured","session_id":"s","model":"gpt-5"}}
+{"id":"1","msg":{"type":"task_started"}}
+{"id":"1","msg":{"type":"agent_reasoning","text":"thinking"}}
+{"id":"1","msg":{"type":"agent_message","message":"Hello from codex"}}
+{"id":"1","msg":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":7}}}}
+{"id":"1","msg":{"type":"task_complete","last_agent_message":"Hello from codex"}}
