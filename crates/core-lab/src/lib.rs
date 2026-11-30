@@ -8,7 +8,7 @@ mod watcher;
 
 pub use binary::{IPC_BINARY_VERSION, encode};
 pub use export::{diff_runs, latex_table};
-pub use ingest::{Column, Dataset, ingest};
+pub use ingest::{Column, Dataset, QUIESCENCE, ingest, ingest_at};
 pub use lab::{Lab, ScanOutcome};
 pub use series::{Series, bands, process, validate_request};
 pub use watcher::LabWatcher;

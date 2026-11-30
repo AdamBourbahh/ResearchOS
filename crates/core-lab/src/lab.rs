@@ -1,4 +1,8 @@
-use crate::{LabError, Result, bands, encode, ingest, validate_request};
+use crate::{
+    LabError, Result, bands, encode, ingest,
+    series::{Projected, project},
+    validate_request,
+};
 use core_domain::{
     EntityRef, ExperimentRun, HardwareInfo, Hypothesis, HypothesisId, LogFormat, ParamValue,
     RunStatus, SeriesRequest,
@@ -16,13 +20,13 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 use walkdir::WalkDir;
 
 #[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+#[serde(rename_all = "camelCase", default)]
 struct Metadata {
     name: Option<String>,
     status: RunStatus,
@@ -46,7 +50,8 @@ pub struct Lab {
     pub index: Arc<Index>,
     pub(crate) cancel: AtomicBool,
     scan_lock: Mutex<()>,
-    cache: Mutex<HashMap<String, Vec<u8>>>,
+    columns: Mutex<ColumnCache>,
+    reads: AtomicU64,
 }
 fn stamp(path: &Path) -> Result<(i64, i64)> {
     let m = fs::metadata(path)?;
@@ -58,6 +63,72 @@ fn stamp(path: &Path) -> Result<(i64, i64)> {
         t,
         i64::try_from(m.len()).map_err(|_| LabError::Invalid("log too large".into()))?,
     ))
+}
+/// `None` when the file no longer exists.
+fn stamp_if_present(path: &Path) -> Result<Option<(i64, i64)>> {
+    match stamp(path) {
+        Err(LabError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        other => other.map(Some),
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ColumnKey {
+    run: String,
+    x: String,
+    metric: String,
+    smooth: u32,
+    stamp: (i64, i64),
+    started_at: i64,
+}
+/// LRU of projected columns bounded by bytes.
+#[derive(Debug, Default)]
+struct ColumnCache {
+    entries: HashMap<ColumnKey, (Arc<Projected>, u64)>,
+    bytes: usize,
+    tick: u64,
+}
+const COLUMN_CACHE_BYTES: usize = 256 * 1024 * 1024;
+impl ColumnCache {
+    fn get(&mut self, key: &ColumnKey) -> Option<Arc<Projected>> {
+        self.tick += 1;
+        let tick = self.tick;
+        self.entries.get_mut(key).map(|(p, used)| {
+            *used = tick;
+            Arc::clone(p)
+        })
+    }
+    fn insert(&mut self, key: ColumnKey, value: Arc<Projected>) {
+        self.insert_bounded(key, value, COLUMN_CACHE_BYTES);
+    }
+    fn insert_bounded(&mut self, key: ColumnKey, value: Arc<Projected>, cap: usize) {
+        let size = value.bytes();
+        if size > cap {
+            return;
+        }
+        if let Some((old, _)) = self.entries.remove(&key) {
+            self.bytes -= old.bytes();
+        }
+        while self.bytes + size > cap {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some((old, _)) = self.entries.remove(&oldest) {
+                self.bytes -= old.bytes();
+            }
+        }
+        self.tick += 1;
+        self.bytes += size;
+        self.entries.insert(key, (value, self.tick));
+    }
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+    }
 }
 fn metadata_path(path: &Path) -> PathBuf {
     let specific = path.with_extension("meta.json");
@@ -74,7 +145,8 @@ impl Lab {
             index,
             cancel: AtomicBool::new(false),
             scan_lock: Mutex::new(()),
-            cache: Mutex::new(HashMap::new()),
+            columns: Mutex::new(ColumnCache::default()),
+            reads: AtomicU64::new(0),
         })
     }
     fn scoped(&self, rel: &str) -> Result<PathBuf> {
@@ -144,11 +216,14 @@ impl Lab {
                 if folder == "hypotheses" && rel.matches('/').count() != 1 {
                     continue;
                 }
+                // A file that vanished mid-scan counts as removed.
+                let Some((mtime, size)) = stamp_if_present(path)? else {
+                    continue;
+                };
                 seen.insert(rel.clone());
-                let (mtime, size) = stamp(path)?;
                 let meta = metadata_path(path);
                 let (meta_mtime, meta_size) = if folder == "experiments" && meta.exists() {
-                    stamp(&meta)?
+                    stamp_if_present(&meta)?.unwrap_or((0, 0))
                 } else {
                     (0, 0)
                 };
@@ -192,7 +267,7 @@ impl Lab {
         let removed: Vec<String> = known.into_keys().filter(|p| !seen.contains(p)).collect();
         let changed = self.index.apply_lab(&records, &removed)?;
         if !changed.is_empty() {
-            self.cache.lock().clear();
+            self.columns.lock().clear();
         }
         Ok(ScanOutcome {
             changed,
@@ -278,12 +353,8 @@ impl Lab {
             started_at,
             ended_at: meta.ended_at,
         };
-        // Detect truncations/modifications during the snapshot. A later watcher pass retries.
-        if stamp(&path)? != (s.mtime, s.size) {
-            return Err(LabError::Parse(
-                "log changed during ingestion; retrying on next event".into(),
-            ));
-        }
+        // A log still being written yields what was read; its stored stamp is the one seen
+        // before reading, so the next watcher event re-ingests it.
         let body = serde_json::to_string(&run).map_err(|e| LabError::Parse(e.to_string()))?;
         Ok(LabRecord {
             stamp: s,
@@ -303,58 +374,73 @@ impl Lab {
                 Ok((id, path, stat, run.started_at))
             })
             .collect::<Result<_>>()?;
-        let key = format!(
-            "{}:{:?}",
-            serde_json::to_string(request).map_err(|e| LabError::Invalid(e.to_string()))?,
-            sources.iter().map(|s| (s.2, s.3)).collect::<Vec<_>>()
-        );
-        if let Some(bytes) = self.cache.lock().get(&key) {
-            return Ok(bytes.clone());
-        }
-        let result: Result<Vec<_>> = sources
+        let banded = request.band != core_domain::BandMode::None;
+        let columns: Result<Vec<_>> = sources
             .par_iter()
             .map(|(id, path, before, started_at)| {
-                let mut data = ingest(path, Some(&[&request.x, &request.metric]), &self.cancel)?;
-                if request.x == "time"
-                    && let Some(origin) = data.time_origin
-                {
-                    let shift = (origin - *started_at as f64 / 1000.) as f32;
-                    if let Some(c) = data.columns.iter_mut().find(|c| c.name == "time") {
-                        for v in &mut c.values {
-                            *v += shift;
-                        }
-                    }
-                }
-                if stamp(path)? != *before {
-                    return Err(LabError::Parse(
-                        "log changed during series read; retry".into(),
-                    ));
-                }
-                crate::series::process_with_limit(
+                let projected = self.projected(id.as_str(), path, *before, *started_at, request)?;
+                crate::series::window(
                     id.as_str(),
-                    &data,
-                    request,
-                    if request.band == core_domain::BandMode::None {
-                        request.max_points as usize
-                    } else {
+                    &projected,
+                    request.range,
+                    if banded {
                         usize::MAX
+                    } else {
+                        request.max_points as usize
                     },
                 )
             })
             .collect();
-        let result = result?;
-        let result = if request.band == core_domain::BandMode::None {
-            result
-        } else {
+        let result = columns?;
+        let result = if banded {
             vec![bands(&result, request.band, request.max_points as usize)?]
+        } else {
+            result
         };
-        let bytes = encode(&result, request.band)?;
-        let mut cache = self.cache.lock();
-        if cache.values().map(Vec::len).sum::<usize>() + bytes.len() > 8 * 1024 * 1024 {
-            cache.clear();
+        encode(&result, request.band)
+    }
+    /// Number of log files read from disk by `series` (cache misses); a diagnostic.
+    pub fn log_reads(&self) -> u64 {
+        self.reads.load(Ordering::Relaxed)
+    }
+    /// Parsed, projected and smoothed columns, cached per (run, x, metric, smooth, stamp).
+    /// A log that changed while it was read is used for this request but not cached.
+    fn projected(
+        &self,
+        id: &str,
+        path: &Path,
+        before: (i64, i64),
+        started_at: i64,
+        request: &SeriesRequest,
+    ) -> Result<Arc<Projected>> {
+        let key = ColumnKey {
+            run: id.to_owned(),
+            x: request.x.clone(),
+            metric: request.metric.clone(),
+            smooth: request.smooth.to_bits(),
+            stamp: before,
+            started_at,
+        };
+        if let Some(hit) = self.columns.lock().get(&key) {
+            return Ok(hit);
         }
-        cache.insert(key, bytes.clone());
-        Ok(bytes)
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        let mut data = ingest(path, Some(&[&request.x, &request.metric]), &self.cancel)?;
+        if request.x == "time"
+            && let Some(origin) = data.time_origin
+        {
+            let shift = (origin - started_at as f64 / 1000.) as f32;
+            if let Some(c) = data.columns.iter_mut().find(|c| c.name == "time") {
+                for v in &mut c.values {
+                    *v += shift;
+                }
+            }
+        }
+        let projected = Arc::new(project(id, &data, request)?);
+        if stamp(path).is_ok_and(|now| now == before) {
+            self.columns.lock().insert(key, Arc::clone(&projected));
+        }
+        Ok(projected)
     }
     /// New files are installed without overwriting an existing hypothesis, including one
     /// concurrently created by another app. The cache can always be rebuilt from this file.
@@ -407,5 +493,54 @@ impl Lab {
             }
         }
         Err(LabError::Invalid("hypothesis id space exhausted".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn projected(n: usize) -> Arc<Projected> {
+        let v: Vec<f32> = (0..n).map(|i| i as f32).collect();
+        Arc::new(Projected::from_columns(v.clone(), v))
+    }
+    fn key(run: &str) -> ColumnKey {
+        ColumnKey {
+            run: run.into(),
+            x: "step".into(),
+            metric: "loss".into(),
+            smooth: 0,
+            stamp: (1, 1),
+            started_at: 0,
+        }
+    }
+
+    #[test]
+    fn vanished_file_has_no_stamp() {
+        let dir = tempfile::tempdir().expect("temp");
+        let path = dir.path().join("gone.csv");
+        assert_eq!(stamp_if_present(&path).expect("not an error"), None);
+        fs::write(&path, "a").expect("write");
+        assert_eq!(
+            stamp_if_present(&path).expect("stamp").map(|s| s.1),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn column_cache_evicts_least_recently_used_within_bytes() {
+        let mut c = ColumnCache::default();
+        let cap = projected(10).bytes() * 2;
+        c.insert_bounded(key("a"), projected(10), cap);
+        c.insert_bounded(key("b"), projected(10), cap);
+        assert!(c.get(&key("a")).is_some()); // a is now more recent than b
+        c.insert_bounded(key("c"), projected(10), cap);
+        assert!(c.get(&key("b")).is_none());
+        assert!(c.get(&key("a")).is_some() && c.get(&key("c")).is_some());
+        assert!(c.bytes <= cap);
+        c.insert_bounded(key("huge"), projected(1000), cap);
+        assert!(c.get(&key("huge")).is_none());
+        c.clear();
+        assert_eq!(c.bytes, 0);
     }
 }
