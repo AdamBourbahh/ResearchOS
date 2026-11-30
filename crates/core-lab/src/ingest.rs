@@ -93,6 +93,8 @@ pub fn ingest(path: &Path, columns: Option<&[&str]>, cancel: &AtomicBool) -> Res
         "jsonl" | "ndjson" => jsonl(bytes, columns, cancel),
         _ => Err(LabError::Invalid(format!("unsupported log format: {ext}"))),
     };
+    // The size is read once: bytes appended while reading are ignored, and a trailing
+    // partial line (a writer mid-flush) is dropped; the next watcher event refreshes it.
     if size > MMAP_THRESHOLD {
         let len = usize::try_from(size).map_err(|_| LabError::Invalid("log too large".into()))?;
         let mut map = memmap2::MmapMut::map_anon(len)?;
@@ -100,12 +102,18 @@ pub fn ingest(path: &Path, columns: Option<&[&str]>, cancel: &AtomicBool) -> Res
             check(cancel)?;
             f.read_exact(part)?;
         }
-        parse(&map.make_read_only()?)
+        let map = map.make_read_only()?;
+        parse(complete_lines(&map))
     } else {
         let mut bytes = Vec::with_capacity(size as usize);
-        f.read_to_end(&mut bytes)?;
-        parse(&bytes)
+        f.take(size).read_to_end(&mut bytes)?;
+        parse(complete_lines(&bytes))
     }
+}
+
+/// Bytes up to and including the last newline.
+fn complete_lines(bytes: &[u8]) -> &[u8] {
+    &bytes[..bytes.iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1)]
 }
 
 /// Record boundaries honor quoted newlines and doubled quotes; chunk order is preserved.
@@ -240,7 +248,7 @@ fn csv(
     let time_origin = if let Some(i) = time_index {
         let mut fs = Vec::new();
         let mut origin = None;
-        for row in records(body, true).take(4096) {
+        for row in records(body, true) {
             fields(row, delimiter, &mut fs)?;
             if let Some(v) = fs
                 .get(i)

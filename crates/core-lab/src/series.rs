@@ -35,7 +35,7 @@ pub fn validate_request(r: &SeriesRequest) -> Result<()> {
     Ok(())
 }
 
-/// LTTB indices. A non-finite y gets priority so gaps survive down-sampling.
+/// LTTB indices. Non-finite y values are never selected (except as the fixed endpoints).
 fn lttb(x: &[f32], y: &[f32], target: usize) -> Vec<usize> {
     if x.len() <= target {
         return (0..x.len()).collect();
@@ -74,12 +74,11 @@ fn lttb(x: &[f32], y: &[f32], target: usize) -> Vec<usize> {
         let mut best = start;
         let mut area = -1.;
         for j in start..end {
-            let v = if y[j].is_finite() {
-                ((ax - avg_x) * (f64::from(y[j]) - ay) - (ax - f64::from(x[j])) * (avg_y - ay))
-                    .abs()
-            } else {
-                f64::INFINITY
-            };
+            if !y[j].is_finite() {
+                continue; // a NaN never wins a bucket
+            }
+            let v = ((ax - avg_x) * (f64::from(y[j]) - ay) - (ax - f64::from(x[j])) * (avg_y - ay))
+                .abs();
             if v > area {
                 best = j;
                 area = v;
@@ -92,15 +91,56 @@ fn lttb(x: &[f32], y: &[f32], target: usize) -> Vec<usize> {
     out
 }
 
-pub fn process(id: &str, data: &Dataset, r: &SeriesRequest) -> Result<Series> {
-    process_with_limit(id, data, r, r.max_points as usize)
+/// Finite, strictly increasing x and the smoothed y of one metric. Independent of the
+/// range and point budget, so it can be cached across zoom and pan.
+#[derive(Debug)]
+pub(crate) struct Projected {
+    x: Vec<f32>,
+    y: Vec<f32>,
 }
-pub(crate) fn process_with_limit(
+impl Projected {
+    #[cfg(test)]
+    pub(crate) fn from_columns(x: Vec<f32>, y: Vec<f32>) -> Self {
+        Self { x, y }
+    }
+    pub(crate) fn bytes(&self) -> usize {
+        (self.x.len() + self.y.len()) * std::mem::size_of::<f32>()
+    }
+}
+
+pub fn process(id: &str, data: &Dataset, r: &SeriesRequest) -> Result<Series> {
+    window(id, &project(id, data, r)?, r.range, r.max_points as usize)
+}
+
+/// Apply range and LTTB to projected columns.
+pub(crate) fn window(
     id: &str,
-    data: &Dataset,
-    r: &SeriesRequest,
+    p: &Projected,
+    range: Option<[f32; 2]>,
     limit: usize,
 ) -> Result<Series> {
+    let (from, to) = range.map_or((0, p.x.len()), |[lo, hi]| {
+        (
+            p.x.partition_point(|&v| v < lo),
+            p.x.partition_point(|&v| v <= hi),
+        )
+    });
+    let (x, y) = (&p.x[from..to], &p.y[from..to]);
+    let n_source = u32::try_from(x.len()).map_err(|_| LabError::Invalid("too many rows".into()))?;
+    let take = lttb(x, y, limit);
+    Ok(Series {
+        id: id.into(),
+        x: take.iter().map(|&i| x[i]).collect(),
+        y: take.iter().map(|&i| y[i]).collect(),
+        lo: None,
+        hi: None,
+        n_source,
+    })
+}
+
+/// Rows whose metric is missing are dropped: a sparse metric (e.g. `val_loss` every N
+/// steps) is a series of its own, not a gapped one. EMA runs over the kept points.
+pub(crate) fn project(id: &str, data: &Dataset, r: &SeriesRequest) -> Result<Projected> {
     validate_request(r)?;
     let raw_y = data
         .column(&r.metric)
@@ -120,15 +160,7 @@ pub(crate) fn process_with_limit(
     let mut ema: Option<f32> = None;
     for (i, &value) in raw_y.iter().enumerate() {
         let at = raw_x.map_or(i as f32, |x| x[i]);
-        let value = if value.is_finite() {
-            let next = ema.map_or(value, |prev| r.smooth * prev + (1. - r.smooth) * value);
-            ema = Some(next);
-            next
-        } else {
-            ema = None;
-            f32::NAN
-        };
-        if !at.is_finite() {
+        if !value.is_finite() || !at.is_finite() {
             continue;
         }
         if x.last().is_some_and(|prev| at <= *prev) {
@@ -136,22 +168,12 @@ pub(crate) fn process_with_limit(
                 "{id}: x must be strictly increasing (or exceed f32 precision)"
             )));
         }
-        if r.range.is_some_and(|[lo, hi]| at < lo || at > hi) {
-            continue;
-        }
+        let next = ema.map_or(value, |prev| r.smooth * prev + (1. - r.smooth) * value);
+        ema = Some(next);
         x.push(at);
-        y.push(value);
+        y.push(next);
     }
-    let n_source = u32::try_from(x.len()).map_err(|_| LabError::Invalid("too many rows".into()))?;
-    let take = lttb(&x, &y, limit);
-    Ok(Series {
-        id: id.into(),
-        x: take.iter().map(|&i| x[i]).collect(),
-        y: take.iter().map(|&i| y[i]).collect(),
-        lo: None,
-        hi: None,
-        n_source,
-    })
+    Ok(Projected { x, y })
 }
 
 /// Bands use only the common x interval and interpolate neighboring finite samples.
