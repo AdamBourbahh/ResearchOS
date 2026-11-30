@@ -15,6 +15,13 @@ fn main() {
             "workspace_forget",
             "workspace_list",
             "workspace_open",
+            "complete_links",
+            "graph_query",
+            "links_backlinks",
+            "links_unlinked",
+            "note_create",
+            "note_resolve",
+            "note_write",
         ]));
     if let Err(e) = tauri_build::try_build(attrs) {
         panic!("tauri build failed: {e:#}");

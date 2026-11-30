@@ -98,7 +98,7 @@ function findNote(s: ReturnType<typeof usePanes.getState>, leafId: string): stri
     const n = stack.pop();
     if (!n) break;
     if (n.type === "leaf") {
-      if (n.id === leafId) return n.noteId;
+      if (n.id === leafId) return n.content?.kind === "note" ? n.content.id : null;
     } else stack.push(n.a, n.b);
   }
   return null;

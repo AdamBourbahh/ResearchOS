@@ -16,6 +16,18 @@ export function Toasts() {
             {t.code && <span className="mr-1.5 font-mono text-2xs text-faint">{t.code}</span>}
             {t.message}
           </div>
+          {t.action && (
+            <button
+              type="button"
+              className="shrink-0 rounded border border-line-strong px-2 py-0.5 text-accent hover:bg-hover"
+              onClick={() => {
+                t.action?.run();
+                dismiss(t.id);
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
           <button type="button" aria-label="Dismiss" className="rounded p-0.5 text-faint hover:text-fg" onClick={() => dismiss(t.id)}>
             <CloseIcon />
           </button>

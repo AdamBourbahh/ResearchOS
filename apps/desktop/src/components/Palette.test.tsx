@@ -27,7 +27,7 @@ const HITS: SearchHit[] = [
 describe("Palette", () => {
   beforeEach(() => {
     searchQuery.mockReset().mockResolvedValue(HITS);
-    noteRead.mockReset().mockImplementation(async (id: string) => ({ id, title: id, path: `${id}.md`, text: "body" }));
+    noteRead.mockReset().mockImplementation(async (id: string) => ({ id, title: id, path: `${id}.md`, text: "body", mtime: 1 }));
     usePalette.setState({ open: false, query: "", hits: [], selected: 0 });
     usePanes.getState().reset();
     useTheme.setState({ theme: "dark" });
@@ -52,7 +52,7 @@ describe("Palette", () => {
     await user.keyboard("{ArrowDown}{Enter}");
     await waitFor(() => expect(usePalette.getState().open).toBe(false));
     const s = usePanes.getState();
-    expect(s.root.type === "leaf" && s.root.noteId).toBe("lab/beta");
+    expect(s.root.type === "leaf" && s.root.content).toEqual({ kind: "note", id: "lab/beta" });
     expect(noteRead).toHaveBeenCalledWith("lab/beta");
   });
 

@@ -10,6 +10,7 @@ import { notesList } from "../ipc/notes";
 import {
   indexStatus, workspaceCreate, workspaceCurrent, workspaceEvents, workspaceForget, workspaceList, workspaceOpen,
 } from "../ipc/workspace";
+import { emitApp, flushAll } from "../lib/bus";
 import { usePanes } from "./panes";
 import { reportError } from "./toast";
 import { useUi } from "./ui";
@@ -96,6 +97,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
 
     open: async (root) => {
       try {
+        await flushAll();
         await enter(await workspaceOpen(root));
         return true;
       } catch (e) {
@@ -106,6 +108,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
 
     create: async (args) => {
       try {
+        await flushAll();
         await enter(await workspaceCreate(args));
         return true;
       } catch (e) {
@@ -138,7 +141,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
             indexer: { phase: "idle", done: 0, total: 0, last: `scan: ${e.stats.indexed} indexed`, lastAt: now, error: null },
           });
           void get().refreshNotes();
-          void usePanes.getState().reloadPaths(null);
+          emitApp({ type: "index", paths: null });
           break;
         case "changed":
           set({
@@ -146,7 +149,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
             indexer: { ...get().indexer, phase: "idle", last: `${e.paths.length} changed`, lastAt: now, error: null },
           });
           void get().refreshNotes();
-          void usePanes.getState().reloadPaths(e.paths);
+          emitApp({ type: "index", paths: e.paths });
           break;
         case "error":
           set({ indexer: { ...get().indexer, phase: "idle", error: e.message } });

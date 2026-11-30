@@ -8,8 +8,11 @@
 //! * [`index`]: incremental Markdown indexer and command-palette search.
 //! * [`watcher`]: debounced file watcher feeding the index.
 
+mod bib;
 pub mod error;
+mod graph;
 pub mod index;
+mod knowledge;
 mod note;
 pub mod registry;
 mod search;

@@ -7,7 +7,7 @@ Rust does all compute, I/O and indexing; the WebView only renders.
 | Metric | Budget | Probe |
 |---|---|---|
 | Cold start to first paint | < 400 ms | `RESEARCHOS_TRACE_STARTUP=1` timestamp log, release build |
-| Idle RAM (app + WebView2) | < 120 MB | private working set of all processes after 30 s idle, 1 workspace open |
+| Idle RAM (app + WebView2) | < 120 MB | private bytes of the app + all its WebView2 child processes after 30 s idle, 1 workspace open (`scripts/perf-probe.ps1`). **Not met** (P1: 189 MB; app 9 MB, WebView2 browser process 124 MB, renderer 34 MB). Budget kept by owner decision; reduction work deferred. |
 | Full-text + fuzzy search | < 15 ms p95 | criterion bench, 50k docs corpus |
 | Plotting | 120 FPS | 8 runs x 1M points, pan/zoom, Rust LTTB to <= 8192 pts |
 

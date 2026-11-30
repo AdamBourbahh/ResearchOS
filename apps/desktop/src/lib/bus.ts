@@ -1,0 +1,32 @@
+/** Tiny pub/sub for "the workspace data changed" signals shared by the editor, backlinks and graph. */
+export type AppEvent =
+  /** Indexer pass finished; `paths` null = unknown / everything. */
+  | { type: "index"; paths: string[] | null }
+  /** The editor wrote a note. */
+  | { type: "saved"; id: string }
+  /** Header button / key asking a graph pane to fit its view. */
+  | { type: "graph-fit"; leafId: string };
+
+type Listener = (e: AppEvent) => void;
+const listeners = new Set<Listener>();
+
+export function subscribeApp(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function emitApp(e: AppEvent): void {
+  for (const fn of [...listeners]) fn(e);
+}
+
+const flushers = new Set<() => Promise<void>>();
+
+/** Editors register here so unsaved text is written before the workspace changes underneath them. */
+export function registerFlush(fn: () => Promise<void>): () => void {
+  flushers.add(fn);
+  return () => flushers.delete(fn);
+}
+
+export async function flushAll(): Promise<void> {
+  await Promise.all([...flushers].map((f) => f().catch(() => undefined)));
+}

@@ -2,6 +2,7 @@
 //! commands and plugins.
 
 mod commands;
+mod knowledge;
 mod state;
 
 use std::sync::{Arc, OnceLock};
@@ -77,6 +78,13 @@ pub fn run() {
             commands::workspace_forget,
             commands::workspace_list,
             commands::workspace_open,
+            knowledge::complete_links,
+            knowledge::graph_query,
+            knowledge::links_backlinks,
+            knowledge::links_unlinked,
+            knowledge::note_create,
+            knowledge::note_resolve,
+            knowledge::note_write,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

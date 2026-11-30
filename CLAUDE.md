@@ -34,7 +34,12 @@ pnpm tauri dev                                    # run the app (repo root; star
 pnpm tauri build --no-bundle                      # release exe -> target/release/researchos.exe
 cargo run --release -p core-storage --example search_bench   # search p50/p95/p99 on 50k notes
 pwsh scripts/perf-probe.ps1 -Workspace <folder>   # cold start + idle RAM on the release exe
+pwsh scripts/e2e/run.ps1                          # real-app E2E over CDP (editor, links, graph, byte-exact saves)
 ```
+- E2E typing: drive newlines with an Enter key event, not `Input.insertText("\n...")` (CDP
+  insertText of a newline is read from the DOM and can merge lines - not real typing).
+- Editor rule: no `block: true` CodeMirror widgets (they caused DOM-read newline loss);
+  render block-looking widgets inline with `display:block`.
 - Build the app ONLY through the Tauri CLI. Plain `cargo build -p researchos` lacks the
   `custom-protocol` feature, so the exe loads the dev URL and never reports first paint.
 - `researchos.exe <folder>` opens that workspace at startup (off the main thread).

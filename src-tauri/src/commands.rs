@@ -14,10 +14,10 @@ use tauri::ipc::Channel;
 
 use crate::state::{Active, AppState};
 
-type Cmd<T> = Result<T, IpcError>;
-type AppStateRef<'a> = State<'a, Arc<AppState>>;
+pub(crate) type Cmd<T> = Result<T, IpcError>;
+pub(crate) type AppStateRef<'a> = State<'a, Arc<AppState>>;
 
-async fn blocking<T, F>(f: F) -> Cmd<T>
+pub(crate) async fn blocking<T, F>(f: F) -> Cmd<T>
 where
     T: Send + 'static,
     F: FnOnce() -> Cmd<T> + Send + 'static,

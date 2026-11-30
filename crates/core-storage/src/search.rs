@@ -96,7 +96,7 @@ impl Index {
         let mut merged: HashMap<Key, Candidate> = HashMap::new();
         let (fts_res, ()) = rayon::join(
             || {
-                if q.wants(SearchKind::Note) {
+                if q.wants(SearchKind::Note) || q.wants(SearchKind::Paper) {
                     self.collect_fts(text, q, &mut fts_map)
                 } else {
                     Ok(())

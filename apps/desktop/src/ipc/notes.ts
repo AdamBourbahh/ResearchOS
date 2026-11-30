@@ -1,7 +1,15 @@
 import type { NoteContent } from "../bindings/NoteContent";
+import type { NoteCreate } from "../bindings/NoteCreate";
 import type { NoteId } from "../bindings/NoteId";
+import type { NoteSaved } from "../bindings/NoteSaved";
 import type { NoteSummary } from "../bindings/NoteSummary";
+import type { NoteWrite } from "../bindings/NoteWrite";
 import { call } from "./core";
 
 export const notesList = () => call<NoteSummary[]>("notes_list");
 export const noteRead = (id: NoteId) => call<NoteContent>("note_read", { id });
+/** Rejects with IpcError code `conflict` when the file changed since `write.baseMtime`. */
+export const noteWrite = (write: NoteWrite) => call<NoteSaved>("note_write", { write });
+export const noteCreate = (create: NoteCreate) => call<NoteContent>("note_create", { create });
+/** `target` as written inside `[[ ]]` (may carry `#heading` or `|alias`). */
+export const noteResolve = (target: string) => call<NoteId | null>("note_resolve", { target });

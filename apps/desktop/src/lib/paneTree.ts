@@ -1,17 +1,31 @@
+import type { GraphScope } from "../bindings/GraphScope";
+
 export type SplitDir = "row" | "column";
-export interface PaneLeaf { type: "leaf"; id: string; noteId: string | null }
+export type PaneContent = { kind: "note"; id: string } | { kind: "graph"; scope: GraphScope };
+export interface PaneLeaf { type: "leaf"; id: string; content: PaneContent | null }
 export interface PaneSplit { type: "split"; id: string; dir: SplitDir; a: PaneNode; b: PaneNode }
 export type PaneNode = PaneLeaf | PaneSplit;
-export interface PaneState { root: PaneNode; focusedId: string; counter: number }
+export interface PaneState {
+  root: PaneNode;
+  focusedId: string;
+  counter: number;
+  /** Note of the most recently focused note pane; local graphs follow it. */
+  lastNoteId: string | null;
+}
 
 export const MAX_PANES = 4;
 
 export function initialPaneState(): PaneState {
-  return { root: { type: "leaf", id: "p1", noteId: null }, focusedId: "p1", counter: 1 };
+  return { root: { type: "leaf", id: "p1", content: null }, focusedId: "p1", counter: 1, lastNoteId: null };
 }
 
 export function leaves(node: PaneNode): PaneLeaf[] {
   return node.type === "leaf" ? [node] : [...leaves(node.a), ...leaves(node.b)];
+}
+
+/** Note id shown by a leaf, or null for empty/graph panes. */
+export function noteIdOf(leaf: PaneLeaf | undefined): string | null {
+  return leaf?.content?.kind === "note" ? leaf.content.id : null;
 }
 
 function mapNode(node: PaneNode, f: (n: PaneNode) => PaneNode | null): PaneNode {
@@ -29,15 +43,21 @@ export function focusedLeaf(state: PaneState): PaneLeaf | undefined {
   return findLeaf(state, state.focusedId);
 }
 
-/** Split the focused pane; the new pane shows the same note and takes focus. No-op at MAX_PANES. */
+/** Keep `lastNoteId` in sync with whatever the focused pane shows. */
+function track(state: PaneState): PaneState {
+  const id = noteIdOf(focusedLeaf(state));
+  return id && id !== state.lastNoteId ? { ...state, lastNoteId: id } : state;
+}
+
+/** Split the focused pane; the new pane shows the same content and takes focus. No-op at MAX_PANES. */
 export function splitFocused(state: PaneState, dir: SplitDir): PaneState {
   if (leaves(state.root).length >= MAX_PANES) return state;
   const cur = focusedLeaf(state);
   if (!cur) return state;
   const counter = state.counter + 1;
-  const fresh: PaneLeaf = { type: "leaf", id: `p${counter}`, noteId: cur.noteId };
+  const fresh: PaneLeaf = { type: "leaf", id: `p${counter}`, content: cur.content };
   const split: PaneSplit = { type: "split", id: `s${counter}`, dir, a: cur, b: fresh };
-  return { root: mapNode(state.root, (n) => (n.id === cur.id ? split : null)), focusedId: fresh.id, counter };
+  return track({ ...state, root: mapNode(state.root, (n) => (n.id === cur.id ? split : null)), focusedId: fresh.id, counter });
 }
 
 function removeLeaf(node: PaneNode, id: string): PaneNode | null {
@@ -54,7 +74,7 @@ export function closePane(state: PaneState, id: string): PaneState {
   const all = leaves(state.root);
   if (!all.some((l) => l.id === id)) return state;
   if (all.length === 1) {
-    return { ...state, root: { ...all[0]!, noteId: null } };
+    return { ...state, root: { ...all[0]!, content: null } };
   }
   const idx = all.findIndex((l) => l.id === id);
   const root = removeLeaf(state.root, id);
@@ -62,21 +82,61 @@ export function closePane(state: PaneState, id: string): PaneState {
   if (state.focusedId !== id) return { ...state, root };
   const rest = leaves(root);
   const next = rest[Math.min(idx, rest.length - 1)]!;
-  return { ...state, root, focusedId: next.id };
+  return track({ ...state, root, focusedId: next.id });
 }
 
 export function focusPane(state: PaneState, id: string): PaneState {
   if (id === state.focusedId || !findLeaf(state, id)) return state;
-  return { ...state, focusedId: id };
+  return track({ ...state, focusedId: id });
 }
 
 export function focusNext(state: PaneState): PaneState {
   const all = leaves(state.root);
   const i = all.findIndex((l) => l.id === state.focusedId);
   const next = all[(i + 1) % all.length];
-  return next ? { ...state, focusedId: next.id } : state;
+  return next ? track({ ...state, focusedId: next.id }) : state;
+}
+
+function setContent(state: PaneState, leafId: string, content: PaneContent | null): PaneState {
+  return { ...state, root: mapNode(state.root, (n) => (n.id === leafId && n.type === "leaf" ? { ...n, content } : null)) };
 }
 
 export function openNoteInFocused(state: PaneState, noteId: string | null): PaneState {
-  return { ...state, root: mapNode(state.root, (n) => (n.id === state.focusedId && n.type === "leaf" ? { ...n, noteId } : null)) };
+  return track(setContent(state, state.focusedId, noteId === null ? null : { kind: "note", id: noteId }));
+}
+
+/**
+ * Open a note from a pane that must stay visible (the graph): in another pane when one exists,
+ * otherwise in `fromLeafId` itself. The target pane takes focus.
+ */
+export function openNoteBeside(state: PaneState, noteId: string, fromLeafId: string): PaneState {
+  const all = leaves(state.root);
+  const target = all.find((l) => l.id !== fromLeafId && l.content?.kind !== "graph") ?? all.find((l) => l.id !== fromLeafId) ?? all.find((l) => l.id === fromLeafId);
+  if (!target) return state;
+  return track({ ...setContent(state, target.id, { kind: "note", id: noteId }), focusedId: target.id });
+}
+
+/** Replace the scope of a graph pane (depth change, follow-the-note). */
+export function setGraphScope(state: PaneState, leafId: string, scope: GraphScope): PaneState {
+  const leaf = findLeaf(state, leafId);
+  if (leaf?.content?.kind !== "graph") return state;
+  return setContent(state, leafId, { kind: "graph", scope });
+}
+
+/**
+ * Show a graph: reuse an existing graph pane, else split off a new one beside the focused pane,
+ * else (at MAX_PANES) take over the focused pane.
+ */
+export function openGraph(state: PaneState, scope: GraphScope): PaneState {
+  const existing = leaves(state.root).find((l) => l.content?.kind === "graph");
+  if (existing) return track({ ...setContent(state, existing.id, { kind: "graph", scope }), focusedId: existing.id });
+  const cur = focusedLeaf(state);
+  if (!cur) return state;
+  if (cur.content === null || leaves(state.root).length >= MAX_PANES) {
+    return track(setContent(state, cur.id, { kind: "graph", scope }));
+  }
+  const counter = state.counter + 1;
+  const fresh: PaneLeaf = { type: "leaf", id: `p${counter}`, content: { kind: "graph", scope } };
+  const split: PaneSplit = { type: "split", id: `s${counter}`, dir: "row", a: cur, b: fresh };
+  return track({ ...state, root: mapNode(state.root, (n) => (n.id === cur.id ? split : null)), focusedId: fresh.id, counter });
 }

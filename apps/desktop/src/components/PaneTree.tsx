@@ -1,8 +1,17 @@
 import { Group, Panel, Separator } from "react-resizable-panels";
+import { lazy, Suspense } from "react";
 import { leaves, type PaneLeaf, type PaneNode } from "../lib/paneTree";
+import { emitApp } from "../lib/bus";
 import { formatShortcut } from "../keymap";
+import { runCommand } from "../actions";
+import { useDocStatus } from "../stores/docStatus";
 import { usePanes } from "../stores/panes";
-import { CloseIcon } from "./Icons";
+import { useUi } from "../stores/ui";
+import { Backlinks } from "./Backlinks";
+import { BacklinksIcon, CloseIcon, FitIcon } from "./Icons";
+
+const NoteEditor = lazy(() => import("./NoteEditor"));
+const GraphPane = lazy(() => import("./GraphPane"));
 
 export function PaneTree() {
   const root = usePanes((s) => s.root);
@@ -31,48 +40,125 @@ function NodeView({ node }: { node: PaneNode }) {
   );
 }
 
+const headBtn = "rounded p-1 text-faint hover:bg-hover hover:text-fg";
+const STATUS_LABEL = { clean: "", dirty: "Unsaved", saving: "Saving…", conflict: "Changed on disk", error: "Save failed" } as const;
+
 function PaneView({ leaf }: { leaf: PaneLeaf }) {
   const focused = usePanes((s) => s.focusedId === leaf.id);
   const multi = usePanes((s) => leaves(s.root).length > 1);
-  const content = usePanes((s) => (leaf.noteId ? s.contents[leaf.noteId] : undefined));
-  const error = usePanes((s) => (leaf.noteId ? s.failed[leaf.noteId] : undefined));
+  const content = leaf.content;
+  const noteId = content?.kind === "note" ? content.id : null;
+  const note = usePanes((s) => (noteId ? s.contents[noteId] : undefined));
+  const error = usePanes((s) => (noteId ? s.failed[noteId] : undefined));
+  const graphNote = usePanes((s) => (content?.kind === "graph" && content.scope.type === "local" ? s.contents[content.scope.note] : undefined));
+  const status = useDocStatus((s) => s.byLeaf[leaf.id] ?? "clean");
+  const backlinks = useUi((s) => s.backlinksOpen);
   const focus = usePanes((s) => s.focus);
   const close = usePanes((s) => s.close);
 
+  const title =
+    content?.kind === "graph"
+      ? content.scope.type === "global"
+        ? "Graph"
+        : `Graph · ${graphNote?.title ?? content.scope.note}`
+      : (note?.title ?? (noteId ? "Loading…" : "Empty"));
+
   return (
     <section
-      aria-label={content ? `Pane: ${content.title}` : "Empty pane"}
+      aria-label={content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
       data-focused={focused}
       onMouseDownCapture={() => focus(leaf.id)}
       onFocusCapture={() => focus(leaf.id)}
       className="relative flex h-full min-h-0 min-w-0 flex-col bg-surface"
     >
       <header className="flex h-7 shrink-0 items-center gap-2 border-b border-line px-3 text-sm">
-        <span className={`truncate ${focused ? "text-fg" : "text-dim"}`}>{content?.title ?? (leaf.noteId ? "Loading\u2026" : "Empty")}</span>
-        {content && <span className="truncate font-mono text-2xs text-faint">{content.path}</span>}
-        {multi && (
-          <button type="button" aria-label="Close pane" title="Close pane" onClick={() => close(leaf.id)} className="ml-auto rounded p-1 text-faint hover:bg-hover hover:text-fg">
-            <CloseIcon />
-          </button>
+        <span className={`truncate ${focused ? "text-fg" : "text-dim"}`}>{title}</span>
+        {note && <span className="truncate font-mono text-2xs text-faint">{note.path}</span>}
+        {noteId && status !== "clean" && (
+          <span
+            className={`shrink-0 font-mono text-2xs ${status === "conflict" || status === "error" ? "text-warn" : "text-faint"}`}
+            aria-live="polite"
+          >
+            {STATUS_LABEL[status]}
+          </span>
         )}
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {content?.kind === "graph" && (
+            <>
+              {content.scope.type === "local" && <DepthControl leafId={leaf.id} note={content.scope.note} depth={content.scope.depth} />}
+              <button type="button" aria-label="Fit graph to view" title="Fit to view (F)" className={headBtn} onClick={() => emitApp({ type: "graph-fit", leafId: leaf.id })}>
+                <FitIcon />
+              </button>
+            </>
+          )}
+          {note && (
+            <button
+              type="button"
+              aria-label="Toggle backlinks"
+              aria-pressed={backlinks}
+              title={`Backlinks (${formatShortcut("Ctrl+Shift+B")})`}
+              className={`${headBtn} ${backlinks ? "text-accent" : ""}`}
+              onClick={() => runCommand("pane.toggleBacklinks")}
+            >
+              <BacklinksIcon />
+            </button>
+          )}
+          {multi && (
+            <button type="button" aria-label="Close pane" title="Close pane" onClick={() => close(leaf.id)} className={headBtn}>
+              <CloseIcon />
+            </button>
+          )}
+        </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto">
-        {content ? (
-          <pre className="m-0 whitespace-pre-wrap break-words px-4 py-3 font-mono text-sm leading-relaxed">{content.text}</pre>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {content?.kind === "graph" ? (
+          <Suspense fallback={<Loading />}>
+            <GraphPane key={leaf.id} leafId={leaf.id} scope={content.scope} />
+          </Suspense>
+        ) : note ? (
+          <Suspense fallback={<Loading />}>
+            <NoteEditor key={`${leaf.id}:${note.id}`} leafId={leaf.id} content={note} />
+          </Suspense>
         ) : error ? (
           <p className="px-4 py-3 text-sm text-err">{error}</p>
-        ) : leaf.noteId ? (
-          <p className="px-4 py-3 text-sm text-faint">Loading{"\u2026"}</p>
+        ) : noteId ? (
+          <Loading />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center text-sm text-faint">
             <p>Nothing open in this pane.</p>
             <p>
-              Pick a note in the sidebar or press <kbd className="rounded border border-line-strong px-1 font-mono text-2xs text-dim">{formatShortcut("Ctrl+K")}</kbd>
+              Pick a note in the sidebar, press <kbd className="rounded border border-line-strong px-1 font-mono text-2xs text-dim">{formatShortcut("Ctrl+K")}</kbd> to search, or{" "}
+              <kbd className="rounded border border-line-strong px-1 font-mono text-2xs text-dim">{formatShortcut("Ctrl+N")}</kbd> for a new note
             </p>
           </div>
         )}
       </div>
+      {note && backlinks && <Backlinks noteId={note.id} title={note.title} />}
       <div aria-hidden="true" className={`pointer-events-none absolute inset-0 border ${focused && multi ? "border-accent" : "border-transparent"}`} />
     </section>
+  );
+}
+
+function Loading() {
+  return <p className="px-4 py-3 text-sm text-faint">Loading{"…"}</p>;
+}
+
+function DepthControl({ leafId, note, depth }: { leafId: string; note: string; depth: number }) {
+  return (
+    <div role="radiogroup" aria-label="Graph depth" className="mr-1 flex items-center gap-1 font-mono text-2xs text-faint">
+      <span>depth</span>
+      {[1, 2, 3].map((d) => (
+        <button
+          key={d}
+          type="button"
+          role="radio"
+          aria-checked={d === depth}
+          onClick={() => usePanes.getState().setGraphScope(leafId, { type: "local", note, depth: d })}
+          className={`size-5 rounded tabular-nums ${d === depth ? "bg-accent-dim text-fg" : "hover:bg-hover hover:text-fg"}`}
+        >
+          {d}
+        </button>
+      ))}
+    </div>
   );
 }

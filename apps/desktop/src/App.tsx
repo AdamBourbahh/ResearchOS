@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { runCommand } from "./actions";
+import { NewNotePrompt } from "./components/NewNotePrompt";
 import { Palette } from "./components/Palette";
 import { Shell } from "./components/Shell";
 import { Toasts } from "./components/Toasts";
@@ -35,6 +36,7 @@ export function App() {
     <>
       {!booted ? null : hasWorkspace && !welcomeOpen ? <Shell /> : <Welcome />}
       <Palette />
+      <NewNotePrompt />
       <Toasts />
     </>
   );

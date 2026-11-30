@@ -116,19 +116,52 @@ fn foreign_keys_cascade_from_files() {
     c.execute_batch(
         "INSERT INTO files VALUES ('notes/a.md','note',1,10,NULL);
          INSERT INTO notes VALUES ('notes/a','notes/a.md','A',1);
-         INSERT INTO links VALUES ('notes/a.md','notes/b','wikilink',3);",
+         INSERT INTO links(src, dst, dst_key, kind, line, col, context)
+           VALUES ('notes/a.md','Notes/B','notes/b','wikilink',3,1,'ctx');
+         INSERT INTO note_keys VALUES ('notes/a','notes/a',0);
+         INSERT INTO tags VALUES ('notes/a','ml');
+         INSERT INTO files VALUES ('refs.bib','bib',1,10,NULL);
+         INSERT INTO papers VALUES ('k1','T',2020,NULL,NULL,NULL,NULL,'refs.bib','{}');",
     )
     .expect("insert");
     c.execute("DELETE FROM files WHERE path = 'notes/a.md'", [])
         .expect("delete");
     let n: i64 = c
         .query_row(
-            "SELECT (SELECT count(*) FROM notes) + (SELECT count(*) FROM links)",
+            "SELECT (SELECT count(*) FROM notes) + (SELECT count(*) FROM links)
+                    + (SELECT count(*) FROM note_keys) + (SELECT count(*) FROM tags)",
             [],
             |r| r.get(0),
         )
         .expect("count");
     assert_eq!(n, 0);
+    // Papers cascade from their .bib file as well.
+    let papers = |c: &Connection| -> i64 {
+        c.query_row("SELECT count(*) FROM papers", [], |r| r.get(0))
+            .expect("count")
+    };
+    assert_eq!(papers(&c), 1);
+    c.execute("DELETE FROM files WHERE path = 'refs.bib'", [])
+        .expect("delete bib");
+    assert_eq!(papers(&c), 0);
+}
+
+#[test]
+fn note_keys_rank_is_bounded() {
+    let c = open_memory();
+    c.execute_batch(
+        "INSERT INTO files VALUES ('a.md','note',1,1,NULL);
+         INSERT INTO notes VALUES ('a','a.md','A',1);",
+    )
+    .expect("insert");
+    assert!(
+        c.execute("INSERT INTO note_keys VALUES ('a','a',3)", [])
+            .is_ok()
+    );
+    assert!(
+        c.execute("INSERT INTO note_keys VALUES ('b','a',4)", [])
+            .is_err()
+    );
 }
 
 #[test]

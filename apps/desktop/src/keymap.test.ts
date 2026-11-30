@@ -39,4 +39,16 @@ describe("keymap", () => {
   it("matchCombo handles ] via code", () => {
     expect(matchCombo(ev({ key: "]", ctrlKey: true }), parseCombo("Ctrl+]"))).toBe(true);
   });
+
+  it("binds the Phase 2 shortcuts", () => {
+    expect(resolveCommand(ev({ key: "B", ctrlKey: true, shiftKey: true }))).toBe("pane.toggleBacklinks");
+    expect(resolveCommand(ev({ key: "G", ctrlKey: true, shiftKey: true }))).toBe("graph.global");
+    expect(resolveCommand(ev({ key: "n", ctrlKey: true }))).toBe("note.new");
+    expect(resolveCommand(ev({ key: "n", metaKey: true }))).toBe("note.new");
+  });
+
+  it("registers the Phase 2 commands for the palette", () => {
+    const ids = COMMANDS.map((c) => c.id);
+    for (const id of ["pane.toggleBacklinks", "note.new", "graph.global", "graph.local", "editor.toggleVim"]) expect(ids).toContain(id);
+  });
 });

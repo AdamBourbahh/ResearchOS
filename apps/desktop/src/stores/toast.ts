@@ -3,7 +3,8 @@ import type { IpcError } from "../bindings/IpcError";
 import { toIpcError } from "../ipc/core";
 
 export type ToastTone = "info" | "error";
-export interface Toast { id: number; tone: ToastTone; message: string; code?: IpcError["code"] }
+export interface ToastAction { label: string; run: () => void }
+export interface Toast { id: number; tone: ToastTone; message: string; code?: IpcError["code"]; action?: ToastAction }
 
 interface ToastState {
   toasts: Toast[];
@@ -13,13 +14,14 @@ interface ToastState {
 
 let nextId = 1;
 const TTL_MS = 6000;
+const TTL_ACTION_MS = 12000;
 
 export const useToasts = create<ToastState>((set, get) => ({
   toasts: [],
   push: (t) => {
     const id = nextId++;
     set({ toasts: [...get().toasts.slice(-3), { ...t, id }] });
-    setTimeout(() => get().dismiss(id), TTL_MS);
+    setTimeout(() => get().dismiss(id), t.action ? TTL_ACTION_MS : TTL_MS);
   },
   dismiss: (id) => set({ toasts: get().toasts.filter((x) => x.id !== id) }),
 }));
@@ -30,6 +32,6 @@ export function reportError(e: unknown): void {
   useToasts.getState().push({ tone: "error", message: err.message, code: err.code });
 }
 
-export function notify(message: string): void {
-  useToasts.getState().push({ tone: "info", message });
+export function notify(message: string, action?: ToastAction): void {
+  useToasts.getState().push(action ? { tone: "info", message, action } : { tone: "info", message });
 }

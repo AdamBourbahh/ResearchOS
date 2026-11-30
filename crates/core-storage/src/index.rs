@@ -1,4 +1,5 @@
-//! SQLite cache index: incremental Markdown indexing, note listing and reading.
+//! SQLite cache index: incremental indexing of notes (`.md`) and bibliographies (`.bib`),
+//! note listing and reading. Knowledge queries live in `knowledge.rs` / `graph.rs`.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -7,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
 use core_domain::{
-    CommandEntry, IndexStats, NoteContent, NoteId, NoteSummary, SCHEMA_VERSION, UnixMillis,
+    CommandEntry, IndexStats, NoteContent, NoteId, NoteSummary, Paper, SCHEMA_VERSION, UnixMillis,
 };
 use nucleo_matcher::{Config, Matcher};
 use parking_lot::{Mutex, RwLock};
@@ -15,7 +16,8 @@ use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags, params};
 use walkdir::WalkDir;
 
-use crate::note::{self, ParsedNote};
+use crate::bib::{self, BibRow};
+use crate::note::{self, NoteRow};
 use crate::workspace::{canonical_path, strip_verbatim};
 use crate::{Result, StorageError};
 
@@ -40,10 +42,41 @@ pub(crate) fn rel_is_ignored(rel: &str) -> bool {
     false
 }
 
-/// A note in the in-memory title cache used for fuzzy matching.
+/// What an indexed file is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FileKind {
+    Note,
+    Bib,
+}
+
+pub(crate) fn file_kind(rel: &str) -> Option<FileKind> {
+    if note::id_for_rel(rel).is_some() {
+        Some(FileKind::Note)
+    } else if bib::is_bib(rel) {
+        Some(FileKind::Bib)
+    } else {
+        None
+    }
+}
+
+enum Loaded {
+    Note(NoteRow),
+    Bib(BibRow),
+}
+
+fn load_any(kind: FileKind, abs: &Path, rel: &str, mtime: i64, size: u64) -> Option<Loaded> {
+    match kind {
+        FileKind::Note => note::load(abs, rel, mtime, size).map(Loaded::Note),
+        FileKind::Bib => bib::load(abs, rel, mtime, size).map(Loaded::Bib),
+    }
+}
+
+/// A note in the in-memory title cache used for fuzzy matching and completion.
 pub(crate) struct NoteEntry {
     pub id: String,
     pub title: String,
+    /// Lowercased frontmatter aliases.
+    pub aliases: Vec<String>,
     pub updated: UnixMillis,
 }
 
@@ -60,15 +93,22 @@ pub(crate) struct TitleCache {
 }
 
 impl TitleCache {
-    fn upsert(&mut self, id: String, title: String, updated: UnixMillis) {
+    fn upsert(&mut self, id: String, title: String, aliases: Vec<String>, updated: UnixMillis) {
         match self.by_id.get(&id) {
             Some(&i) => {
-                self.entries[i].title = title;
-                self.entries[i].updated = updated;
+                let e = &mut self.entries[i];
+                e.title = title;
+                e.aliases = aliases;
+                e.updated = updated;
             }
             None => {
                 self.by_id.insert(id.clone(), self.entries.len());
-                self.entries.push(NoteEntry { id, title, updated });
+                self.entries.push(NoteEntry {
+                    id,
+                    title,
+                    aliases,
+                    updated,
+                });
             }
         }
     }
@@ -83,6 +123,15 @@ impl TitleCache {
     }
 }
 
+/// A paper in the in-memory completion cache (most recently updated `.bib` first).
+pub(crate) struct PaperEntry {
+    pub cite_key: String,
+    pub title: String,
+    /// `Paper::label()`, e.g. "Vaswani et al. (2017)".
+    pub label: String,
+    pub first_author: String,
+}
+
 pub struct Index {
     pub(crate) root: PathBuf,
     /// Root as a `/`-separated string without trailing slash (for prefix matching).
@@ -90,6 +139,7 @@ pub struct Index {
     writer: Mutex<Connection>,
     pub(crate) reader: Mutex<Connection>,
     pub(crate) titles: RwLock<TitleCache>,
+    pub(crate) papers: RwLock<Vec<PaperEntry>>,
     pub(crate) commands: RwLock<Vec<CommandEntry>>,
     pub(crate) matcher: Mutex<Matcher>,
 }
@@ -100,7 +150,7 @@ impl fmt::Debug for Index {
     }
 }
 
-fn mtime_ms(meta: &fs::Metadata) -> i64 {
+pub(crate) fn mtime_ms(meta: &fs::Metadata) -> i64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
@@ -143,6 +193,13 @@ fn open_writer(db: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Outcome of looking at one changed path.
+enum Probe {
+    Unchanged,
+    Load(Loaded),
+    Remove,
+}
+
 impl Index {
     /// Open (or create/rebuild) the cache for the workspace at `root`.
     pub fn open(root: &Path) -> Result<Self> {
@@ -168,6 +225,15 @@ impl Index {
 
         let mut cache = TitleCache::default();
         {
+            let mut aliases: HashMap<String, Vec<String>> = HashMap::new();
+            let mut stmt =
+                reader.prepare("SELECT note_id, key FROM note_keys WHERE rank = 3 ORDER BY key")?;
+            for row in
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            {
+                let (id, key) = row?;
+                aliases.entry(id).or_default().push(key);
+            }
             let mut stmt = reader.prepare("SELECT id, title, updated_ms FROM notes")?;
             let rows = stmt.query_map([], |r| {
                 Ok((
@@ -178,22 +244,26 @@ impl Index {
             })?;
             for row in rows {
                 let (id, title, updated) = row?;
-                cache.upsert(id, title, updated);
+                let a = aliases.remove(&id).unwrap_or_default();
+                cache.upsert(id, title, a, updated);
             }
         }
         let root_norm = strip_verbatim(&root.to_string_lossy())
             .replace('\\', "/")
             .trim_end_matches('/')
             .to_owned();
-        Ok(Self {
+        let index = Self {
             root,
             root_norm,
             writer: Mutex::new(writer),
             reader: Mutex::new(reader),
             titles: RwLock::new(cache),
+            papers: RwLock::new(Vec::new()),
             commands: RwLock::new(Vec::new()),
             matcher: Mutex::new(Matcher::new(Config::DEFAULT)),
-        })
+        };
+        index.reload_papers()?;
+        Ok(index)
     }
 
     /// Workspace-relative `/`-separated path of `p`, or `None` when outside the root.
@@ -213,13 +283,48 @@ impl Index {
         (!rest.is_empty()).then(|| rest.to_owned())
     }
 
-    /// Scan the whole workspace: index new/changed notes, drop vanished ones.
+    /// Rebuild the in-memory paper cache from the `papers` table.
+    fn reload_papers(&self) -> Result<()> {
+        let rows: Vec<(String, i64)> = {
+            let reader = self.reader.lock();
+            let mut stmt = reader.prepare_cached(
+                "SELECT p.json, f.mtime_ms FROM papers p JOIN files f ON f.path = p.bib_path",
+            )?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let mut entries: Vec<(i64, PaperEntry)> = Vec::with_capacity(rows.len());
+        for (json, updated) in rows {
+            let Ok(p) = serde_json::from_str::<Paper>(&json) else {
+                continue;
+            };
+            entries.push((
+                updated,
+                PaperEntry {
+                    cite_key: p.cite_key.to_string(),
+                    title: p.title.clone(),
+                    label: p.label(),
+                    first_author: p
+                        .authors
+                        .first()
+                        .map(|a| a.family.clone())
+                        .unwrap_or_default(),
+                },
+            ));
+        }
+        entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cite_key.cmp(&b.1.cite_key)));
+        *self.papers.write() = entries.into_iter().map(|(_, e)| e).collect();
+        Ok(())
+    }
+
+    /// Scan the whole workspace: index new/changed notes and `.bib` files, drop vanished ones.
     pub fn full_scan(&self, progress: &mut dyn FnMut(u32, u32)) -> Result<IndexStats> {
         let started = Instant::now();
         let mut writer = self.writer.lock();
         let known: HashMap<String, (i64, i64)> = {
-            let mut stmt = writer
-                .prepare_cached("SELECT path, mtime_ms, size FROM files WHERE kind = 'note'")?;
+            let mut stmt = writer.prepare_cached(
+                "SELECT path, mtime_ms, size FROM files WHERE kind IN ('note', 'bib')",
+            )?;
             stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
                 .collect::<rusqlite::Result<_>>()?
         };
@@ -230,7 +335,7 @@ impl Index {
                     && is_skipped_dir_name(&e.file_name().to_string_lossy()))
         });
         let mut seen: HashSet<String> = HashSet::new();
-        let mut changed: Vec<(PathBuf, String, i64, u64)> = Vec::new();
+        let mut changed: Vec<(PathBuf, String, FileKind, i64, u64)> = Vec::new();
         for entry in walker.filter_map(std::result::Result::ok) {
             if !entry.file_type().is_file() {
                 continue;
@@ -238,9 +343,9 @@ impl Index {
             let Some(rel) = self.relativise(entry.path()) else {
                 continue;
             };
-            if note::id_for_rel(&rel).is_none() {
+            let Some(kind) = file_kind(&rel) else {
                 continue;
-            }
+            };
             let Ok(meta) = entry.metadata() else { continue };
             let (mtime, size) = (mtime_ms(&meta), meta.len());
             let unchanged = known
@@ -248,7 +353,7 @@ impl Index {
                 .is_some_and(|&(m, s)| m == mtime && u64::try_from(s).is_ok_and(|s| s == size));
             seen.insert(rel.clone());
             if !unchanged {
-                changed.push((entry.into_path(), rel, mtime, size));
+                changed.push((entry.into_path(), rel, kind, mtime, size));
             }
         }
         let removals: Vec<String> = known
@@ -259,17 +364,23 @@ impl Index {
 
         let total = u32::try_from(changed.len()).unwrap_or(u32::MAX);
         let tx = writer.transaction()?;
-        let mut applied: Vec<(String, String, i64)> = Vec::new();
+        let mut applied: Vec<(String, String, Vec<String>, i64)> = Vec::new();
+        let mut papers_dirty = false;
         let mut indexed = 0_u32;
         let mut done = 0_usize;
         for chunk in changed.chunks(PROGRESS_EVERY) {
-            let parsed: Vec<ParsedNote> = chunk
+            let parsed: Vec<Loaded> = chunk
                 .par_iter()
-                .filter_map(|(abs, rel, m, s)| note::load(abs, rel, *m, *s))
+                .filter_map(|(abs, rel, kind, m, s)| load_any(*kind, abs, rel, *m, *s))
                 .collect();
-            for n in &parsed {
-                write_note(&tx, n)?;
-                applied.push((n.id.clone(), n.title.clone(), n.mtime_ms));
+            for l in &parsed {
+                write_loaded(&tx, l)?;
+                match l {
+                    Loaded::Note(n) => {
+                        applied.push((n.id.clone(), n.title.clone(), alias_keys(n), n.mtime_ms))
+                    }
+                    Loaded::Bib(_) => papers_dirty = true,
+                }
             }
             indexed += u32::try_from(parsed.len()).unwrap_or(u32::MAX);
             done += chunk.len();
@@ -278,11 +389,16 @@ impl Index {
         let mut removed = 0_u32;
         let mut gone_ids = Vec::new();
         for rel in &removals {
-            if remove_note(&tx, rel)? {
-                removed += 1;
-            }
-            if let Some(id) = note::id_for_rel(rel) {
-                gone_ids.push(id);
+            match remove_file(&tx, rel)? {
+                Some(FileKind::Note) => {
+                    removed += 1;
+                    gone_ids.extend(note::id_for_rel(rel));
+                }
+                Some(FileKind::Bib) => {
+                    removed += 1;
+                    papers_dirty = true;
+                }
+                None => {}
             }
         }
         tx.commit()?;
@@ -293,12 +409,15 @@ impl Index {
 
         {
             let mut cache = self.titles.write();
-            for (id, title, updated) in applied {
-                cache.upsert(id, title, updated);
+            for (id, title, aliases, updated) in applied {
+                cache.upsert(id, title, aliases, updated);
             }
             for id in gone_ids {
                 cache.remove(&id);
             }
+        }
+        if papers_dirty {
+            self.reload_papers()?;
         }
         let mut stats = self.stats()?;
         stats.indexed = indexed;
@@ -307,11 +426,18 @@ impl Index {
         Ok(stats)
     }
 
-    /// Re-index the given absolute paths (from the watcher): existing notes are
-    /// re-read, missing ones removed, directories expanded.
+    /// Re-index the given absolute paths (from the watcher or after an in-app write):
+    /// existing notes / `.bib` files are re-read unless their mtime and size match the index,
+    /// missing ones removed, directories expanded.
     pub fn apply_changes(&self, paths: &[PathBuf]) -> Result<IndexStats> {
+        self.apply(paths, false)
+    }
+
+    /// [`Index::apply_changes`]; with `force`, files whose mtime and size match the index are
+    /// re-read anyway (used right after this process wrote them).
+    pub(crate) fn apply(&self, paths: &[PathBuf], force: bool) -> Result<IndexStats> {
         let started = Instant::now();
-        let mut upserts: Vec<ParsedNote> = Vec::new();
+        let mut upserts: Vec<Loaded> = Vec::new();
         let mut removals: Vec<String> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
 
@@ -338,22 +464,21 @@ impl Index {
                         }
                         if let Some(r) = self.relativise(entry.path())
                             && seen.insert(r.clone())
-                            && let Some(n) = self.load_file(entry.path(), &r)
                         {
-                            upserts.push(n);
+                            match self.probe(entry.path(), &r, force)? {
+                                Probe::Load(l) => upserts.push(l),
+                                Probe::Unchanged | Probe::Remove => {}
+                            }
                         }
                     }
                 }
-                Ok(_) => {
-                    if note::id_for_rel(&rel).is_some() {
-                        match self.load_file(p, &rel) {
-                            Some(n) => upserts.push(n),
-                            None => removals.push(rel),
-                        }
-                    }
-                }
+                Ok(_) => match self.probe(p, &rel, force)? {
+                    Probe::Load(l) => upserts.push(l),
+                    Probe::Remove => removals.push(rel),
+                    Probe::Unchanged => {}
+                },
                 Err(_) => {
-                    if note::id_for_rel(&rel).is_some() {
+                    if file_kind(&rel).is_some() {
                         removals.push(rel);
                     } else {
                         removals.extend(self.paths_under(&rel)?);
@@ -364,17 +489,23 @@ impl Index {
 
         let mut writer = self.writer.lock();
         let tx = writer.transaction()?;
-        for n in &upserts {
-            write_note(&tx, n)?;
+        for l in &upserts {
+            write_loaded(&tx, l)?;
         }
         let mut removed = 0_u32;
         let mut gone_ids = Vec::new();
+        let mut papers_dirty = upserts.iter().any(|l| matches!(l, Loaded::Bib(_)));
         for rel in &removals {
-            if remove_note(&tx, rel)? {
-                removed += 1;
-                if let Some(id) = note::id_for_rel(rel) {
-                    gone_ids.push(id);
+            match remove_file(&tx, rel)? {
+                Some(FileKind::Note) => {
+                    removed += 1;
+                    gone_ids.extend(note::id_for_rel(rel));
                 }
+                Some(FileKind::Bib) => {
+                    removed += 1;
+                    papers_dirty = true;
+                }
+                None => {}
             }
         }
         tx.commit()?;
@@ -382,12 +513,17 @@ impl Index {
 
         {
             let mut cache = self.titles.write();
-            for n in &upserts {
-                cache.upsert(n.id.clone(), n.title.clone(), n.mtime_ms);
+            for l in &upserts {
+                if let Loaded::Note(n) = l {
+                    cache.upsert(n.id.clone(), n.title.clone(), alias_keys(n), n.mtime_ms);
+                }
             }
             for id in gone_ids {
                 cache.remove(&id);
             }
+        }
+        if papers_dirty {
+            self.reload_papers()?;
         }
         let mut stats = self.stats()?;
         stats.indexed = u32::try_from(upserts.len()).unwrap_or(u32::MAX);
@@ -396,17 +532,40 @@ impl Index {
         Ok(stats)
     }
 
-    fn load_file(&self, abs: &Path, rel: &str) -> Option<ParsedNote> {
-        note::id_for_rel(rel)?;
-        let meta = fs::metadata(abs).ok()?;
-        note::load(abs, rel, mtime_ms(&meta), meta.len())
+    /// Decide what to do with the file at `abs` (workspace path `rel`).
+    fn probe(&self, abs: &Path, rel: &str, force: bool) -> Result<Probe> {
+        let Some(kind) = file_kind(rel) else {
+            return Ok(Probe::Unchanged);
+        };
+        let Ok(meta) = fs::metadata(abs) else {
+            return Ok(Probe::Remove);
+        };
+        let (mtime, size) = (mtime_ms(&meta), meta.len());
+        if !force && self.is_unchanged(rel, mtime, size)? {
+            return Ok(Probe::Unchanged);
+        }
+        Ok(load_any(kind, abs, rel, mtime, size).map_or(Probe::Remove, Probe::Load))
     }
 
-    /// Indexed note paths below the (possibly vanished) directory `rel`.
+    /// True when the index already holds `rel` with exactly this mtime and size.
+    fn is_unchanged(&self, rel: &str, mtime: i64, size: u64) -> Result<bool> {
+        let reader = self.reader.lock();
+        let mut stmt = reader.prepare_cached("SELECT mtime_ms, size FROM files WHERE path = ?1")?;
+        let row = stmt.query_row(params![rel], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+        });
+        match row {
+            Ok((m, s)) => Ok(m == mtime && u64::try_from(s).is_ok_and(|s| s == size)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Indexed note / bib paths below the (possibly vanished) directory `rel`.
     fn paths_under(&self, rel: &str) -> Result<Vec<String>> {
         let reader = self.reader.lock();
         let mut stmt = reader.prepare_cached(
-            "SELECT path FROM files WHERE kind = 'note' AND path >= ?1 AND path < ?2",
+            "SELECT path FROM files WHERE kind IN ('note', 'bib') AND path >= ?1 AND path < ?2",
         )?;
         let lo = format!("{rel}/");
         let hi = format!("{rel}0"); // '0' is the char after '/'
@@ -447,19 +606,22 @@ impl Index {
         Ok(out)
     }
 
+    /// Workspace-relative path of an indexed note.
+    pub(crate) fn note_path(&self, id: &NoteId) -> Result<String> {
+        let reader = self.reader.lock();
+        let mut stmt = reader.prepare_cached("SELECT path FROM notes WHERE id = ?1")?;
+        match stmt.query_row(params![id.as_str()], |r| r.get(0)) {
+            Ok(p) => Ok(p),
+            Err(rusqlite::Error::QueryReturnedNoRows) => {
+                Err(StorageError::NotFound(format!("note {id}")))
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// Read a note from disk now.
     pub fn read_note(&self, id: &NoteId) -> Result<NoteContent> {
-        let path: String = {
-            let reader = self.reader.lock();
-            let mut stmt = reader.prepare_cached("SELECT path FROM notes WHERE id = ?1")?;
-            match stmt.query_row(params![id.as_str()], |r| r.get(0)) {
-                Ok(p) => p,
-                Err(rusqlite::Error::QueryReturnedNoRows) => {
-                    return Err(StorageError::NotFound(format!("note {id}")));
-                }
-                Err(e) => return Err(e.into()),
-            }
-        };
+        let path = self.note_path(id)?;
         let abs = self.root.join(&path);
         let gone = |e: std::io::Error| {
             if e.kind() == std::io::ErrorKind::NotFound {
@@ -471,8 +633,10 @@ impl Index {
         let bytes = fs::read(&abs).map_err(gone)?;
         let mtime = mtime_ms(&fs::metadata(&abs).map_err(gone)?);
         let text = String::from_utf8_lossy(&bytes).into_owned();
-        let stem = id.as_str().rsplit('/').next().unwrap_or(id.as_str());
-        let title = note::title_and_body(stem, &text).0;
+        let title = core_parse::parse_note(&text)
+            .title
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| note::stem_of(id.as_str()).to_owned());
         Ok(NoteContent {
             id: id.clone(),
             title,
@@ -495,19 +659,80 @@ impl Index {
     }
 }
 
-fn write_note(tx: &Connection, n: &ParsedNote) -> Result<()> {
+/// Lowercased aliases of a note as stored in `note_keys` (rank 3 only).
+fn alias_keys(n: &NoteRow) -> Vec<String> {
+    note::note_keys(&n.id, &n.title, &n.aliases)
+        .into_iter()
+        .filter_map(|(k, rank)| (rank == 3).then_some(k))
+        .collect()
+}
+
+fn write_loaded(tx: &Connection, l: &Loaded) -> Result<()> {
+    match l {
+        Loaded::Note(n) => write_note(tx, n),
+        Loaded::Bib(b) => write_bib(tx, b),
+    }
+}
+
+fn upsert_file(tx: &Connection, rel: &str, kind: &str, mtime_ms: i64, size: i64) -> Result<()> {
     tx.prepare_cached(
-        "INSERT INTO files(path, kind, mtime_ms, size, hash) VALUES (?1, 'note', ?2, ?3, NULL)
-         ON CONFLICT(path) DO UPDATE SET kind = 'note', mtime_ms = excluded.mtime_ms,
+        "INSERT INTO files(path, kind, mtime_ms, size, hash) VALUES (?1, ?2, ?3, ?4, NULL)
+         ON CONFLICT(path) DO UPDATE SET kind = excluded.kind, mtime_ms = excluded.mtime_ms,
            size = excluded.size, hash = NULL",
     )?
-    .execute(params![n.rel, n.mtime_ms, n.size])?;
+    .execute(params![rel, kind, mtime_ms, size])?;
+    Ok(())
+}
+
+fn write_note(tx: &Connection, n: &NoteRow) -> Result<()> {
+    upsert_file(tx, &n.rel, "note", n.mtime_ms, n.size)?;
     tx.prepare_cached(
         "INSERT INTO notes(id, path, title, updated_ms) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(id) DO UPDATE SET path = excluded.path, title = excluded.title,
            updated_ms = excluded.updated_ms",
     )?
     .execute(params![n.id, n.rel, n.title, n.mtime_ms])?;
+
+    tx.prepare_cached("DELETE FROM links WHERE src = ?1")?
+        .execute(params![n.rel])?;
+    tx.prepare_cached("DELETE FROM note_keys WHERE note_id = ?1")?
+        .execute(params![n.id])?;
+    tx.prepare_cached("DELETE FROM tags WHERE note_id = ?1")?
+        .execute(params![n.id])?;
+
+    if !n.links.is_empty() {
+        let mut stmt = tx.prepare_cached(
+            "INSERT OR IGNORE INTO links(src, dst, dst_key, kind, line, col, heading, context)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )?;
+        for l in &n.links {
+            stmt.execute(params![
+                n.rel,
+                l.dst,
+                note::target_key(&l.dst),
+                l.kind.as_str(),
+                l.line,
+                l.col,
+                l.heading,
+                l.context
+            ])?;
+        }
+    }
+    {
+        let mut stmt = tx.prepare_cached(
+            "INSERT OR IGNORE INTO note_keys(key, note_id, rank) VALUES (?1, ?2, ?3)",
+        )?;
+        for (key, rank) in note::note_keys(&n.id, &n.title, &n.aliases) {
+            stmt.execute(params![key, n.id, rank])?;
+        }
+    }
+    if !n.tags.is_empty() {
+        let mut stmt =
+            tx.prepare_cached("INSERT OR IGNORE INTO tags(note_id, tag) VALUES (?1, ?2)")?;
+        for t in &n.tags {
+            stmt.execute(params![n.id, t.to_lowercase()])?;
+        }
+    }
     tx.prepare_cached(
         "INSERT INTO search_docs(kind, ref_id, title, body) VALUES ('note', ?1, ?2, ?3)
          ON CONFLICT(kind, ref_id) DO UPDATE SET title = excluded.title, body = excluded.body",
@@ -516,16 +741,101 @@ fn write_note(tx: &Connection, n: &ParsedNote) -> Result<()> {
     Ok(())
 }
 
-/// Remove a note by relative path; returns whether a file row existed.
-fn remove_note(tx: &Connection, rel: &str) -> Result<bool> {
-    if let Some(id) = note::id_for_rel(rel) {
-        tx.prepare_cached("DELETE FROM search_docs WHERE kind = 'note' AND ref_id = ?1")?
-            .execute(params![id])?;
+/// Searchable text of a paper: authors, venue and abstract.
+fn paper_body(p: &Paper) -> String {
+    let mut body = String::new();
+    for a in &p.authors {
+        if !body.is_empty() {
+            body.push_str(", ");
+        }
+        if let Some(g) = &a.given {
+            body.push_str(g);
+            body.push(' ');
+        }
+        body.push_str(&a.family);
+    }
+    for extra in [p.venue.as_deref(), p.abstract_text.as_deref()]
+        .into_iter()
+        .flatten()
+    {
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        body.push_str(extra);
+    }
+    body
+}
+
+fn write_bib(tx: &Connection, b: &BibRow) -> Result<()> {
+    upsert_file(tx, &b.rel, "bib", b.mtime_ms, b.size)?;
+    let old: Vec<String> = {
+        let mut stmt = tx.prepare_cached("SELECT cite_key FROM papers WHERE bib_path = ?1")?;
+        stmt.query_map(params![b.rel], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut keep: HashSet<&str> = HashSet::with_capacity(b.papers.len());
+    for p in &b.papers {
+        let key = p.cite_key.as_str();
+        keep.insert(key);
+        tx.prepare_cached(
+            "INSERT INTO papers(cite_key, title, year, venue, doi, arxiv_id, pdf_path, bib_path, json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(cite_key) DO UPDATE SET title = excluded.title, year = excluded.year,
+               venue = excluded.venue, doi = excluded.doi, arxiv_id = excluded.arxiv_id,
+               pdf_path = excluded.pdf_path, bib_path = excluded.bib_path, json = excluded.json",
+        )?
+        .execute(params![
+            key,
+            p.title,
+            p.year,
+            p.venue,
+            p.doi,
+            p.arxiv_id,
+            p.pdf_path,
+            b.rel,
+            serde_json::to_string(p)?
+        ])?;
+        tx.prepare_cached(
+            "INSERT INTO search_docs(kind, ref_id, title, body) VALUES ('paper', ?1, ?2, ?3)
+             ON CONFLICT(kind, ref_id) DO UPDATE SET title = excluded.title, body = excluded.body",
+        )?
+        .execute(params![key, p.title, paper_body(p)])?;
+    }
+    for key in old.iter().filter(|k| !keep.contains(k.as_str())) {
+        let deleted = tx
+            .prepare_cached("DELETE FROM papers WHERE cite_key = ?1 AND bib_path = ?2")?
+            .execute(params![key, b.rel])?;
+        if deleted > 0 {
+            tx.prepare_cached("DELETE FROM search_docs WHERE kind = 'paper' AND ref_id = ?1")?
+                .execute(params![key])?;
+        }
+    }
+    Ok(())
+}
+
+/// Remove an indexed file by relative path; returns its kind when a file row existed.
+fn remove_file(tx: &Connection, rel: &str) -> Result<Option<FileKind>> {
+    let kind = file_kind(rel);
+    match kind {
+        Some(FileKind::Note) => {
+            if let Some(id) = note::id_for_rel(rel) {
+                tx.prepare_cached("DELETE FROM search_docs WHERE kind = 'note' AND ref_id = ?1")?
+                    .execute(params![id])?;
+            }
+        }
+        Some(FileKind::Bib) => {
+            tx.prepare_cached(
+                "DELETE FROM search_docs WHERE kind = 'paper' AND ref_id IN
+                 (SELECT cite_key FROM papers WHERE bib_path = ?1)",
+            )?
+            .execute(params![rel])?;
+        }
+        None => {}
     }
     let n = tx
         .prepare_cached("DELETE FROM files WHERE path = ?1")?
         .execute(params![rel])?;
-    Ok(n > 0)
+    Ok((n > 0).then_some(kind).flatten())
 }
 
 #[cfg(test)]
@@ -770,10 +1080,10 @@ mod tests {
     fn title_cache_swap_remove_keeps_index_consistent() {
         let mut c = TitleCache::default();
         for i in 0..4 {
-            c.upsert(format!("n{i}"), format!("T{i}"), i);
+            c.upsert(format!("n{i}"), format!("T{i}"), Vec::new(), i);
         }
         c.remove("n1");
-        c.upsert("n3".into(), "T3b".into(), 9);
+        c.upsert("n3".into(), "T3b".into(), Vec::new(), 9);
         c.remove("n0");
         let mut ids: Vec<_> = c
             .entries

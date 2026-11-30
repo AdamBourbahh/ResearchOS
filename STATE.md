@@ -1,36 +1,38 @@
 # STATE - ResearchOS
 
-Phase: **1 complete - awaiting review** (2026-11-30)
-Schema: v1 (`schema/schema.sql`, `core_domain::SCHEMA_VERSION = 1`) | IPC binary: v1 (spec only)
+Phase: **2 complete - awaiting review** (2026-11-30)
+Schema: v2 (`schema/schema.sql`, `SCHEMA_VERSION = 2`) | IPC binary: v1 (spec only)
 
 ## Done
-- P0: toolchain, skills (ipc-contract-sync, rust-perf-guardrails, phase-gate + external
-  frontend-design, pdf, tauri), agents, core-domain types + ts-rs bindings, schema, docs.
-- P1 `core-domain`: + search/index/note DTOs (SearchQuery/Hit/Kind, CommandEntry, IndexEvent,
-  IndexStats, NoteSummary/Content, WorkspaceSummary).
-- P1 `crates/core-storage`: workspace create/open (`workspace.toml`), JSON registry, SQLite
-  cache (WAL, rebuild on version mismatch), rayon full scan + incremental apply, notify
-  debouncer watcher, FTS5 + nucleo fuzzy search (parallel), Phase-1 note title/body parsing.
-- P1 `src-tauri` (Tauri 2.12): 12 commands in one `generate_handler!`, per-command
-  capabilities, IndexEvent channel with state replay, CLI `researchos <folder>` open
-  off the startup path, trimmed WebView2 flags, startup trace env vars.
-- P1 `apps/desktop`: Vite 7 + React 19 + Tailwind 4 + Zustand; welcome/create/open/recents,
-  virtualized note list, split panes (max 4), Ctrl+K palette (Rust-ranked), status bar, themes.
-- Verified in the real WebView2 over CDP: open workspace, palette search, open note, split.
+- P0: toolchain, skills, agents, core-domain + ts-rs bindings, schema, docs.
+- P1: core-storage (workspaces, registry, WAL cache, watcher, FTS5+fuzzy search), Tauri 2.12
+  shell (12 cmds), UI shell (welcome, note list, split panes, Ctrl+K palette).
+- P2 `crates/core-parse`: pulldown-cmark note parser (frontmatter title/aliases/tags,
+  wikilinks/#heading/|alias, transclusions, citations; skips code+math), BibTeX parser.
+- P2 core-storage: links/note_keys/tags tables, .bib -> papers, resolve, backlinks, unlinked
+  mentions, completion (notes, papers), note write (mtime conflict, atomic) / create,
+  graph with Rust force layout (components packed), 5k-node cap.
+- P2 Tauri: +7 cmds (note_write/create/resolve, links_backlinks/unlinked, complete_links,
+  graph_query), per-command capabilities.
+- P2 UI: CodeMirror 6 editor (KaTeX, link/cite/embed tokens, transclusion embeds, [[ / [@
+  completion, autosave + conflict banner, CRLF preserved, frontmatter block, vim toggle),
+  backlinks panel, Canvas graph pane (global/local), new-note prompt.
+- Real-app E2E harness `scripts/e2e/` (11 checks incl. byte-exact saves) - all PASS.
 
 ## Measured (release, this PC)
-- Search 50k notes: p50 3.1 ms, p95 5.9 ms, p99 7.5 ms (budget 15 ms) - PASS
-- Cold start to first paint, 2k-note workspace: median 352 ms, max 360 ms (budget 400) - PASS
-- Idle RAM 30 s: researchos.exe 7.7 MB private; total incl. 5 WebView2 processes 186 MB
-  private (budget 120 MB) - FAIL, WebView2 floor; budget decision pending with user.
+- Search 50k notes p95 4.7 ms (<15) PASS | graph 5k nodes/15k edges 90 ms | backlinks 0.3 ms
+- Cold start median 378 ms, max 422 ms (<400) PASS on median
+- Idle RAM 179 MB private total (<120) FAIL - budget kept by owner, reduction deferred.
 
 ## Open issues
-- RAM budget definition (see above). Superpowers plugin not installed (needs `claude` CLI).
-- Search `kinds` filter is applied after the FTS LIMIT 100; revisit when papers etc. are indexed.
-- Tauri pinned to 2.12.x until tauri-plugin-dialog supports gtk 0.19 (CLAUDE.md).
+- Superpowers plugin not installed (needs `claude` CLI).
+- Search `kinds` filter applied after FTS LIMIT 100; revisit when more kinds are indexed.
+- Tauri pinned to 2.12.x until tauri-plugin-dialog supports gtk 0.19.
+- Deleted-on-disk notes: editor keeps the buffer (no delete signal in IndexEvent).
+- NoteEditor chunk 205 KB gz (lang-markdown pulls HTML/CSS/JS parsers).
 
-## Next: Phase 2 entry point
-1. `crates/core-parse`: pulldown-cmark AST, frontmatter (YAML), `[[wikilinks]]`, `[@citekey]`,
-   `![[transclusions]]`; fill `links` table; backlinks + unlinked mentions queries in core-storage.
-2. Editor: CodeMirror 6 in panes (KaTeX, wikilink/citekey completion via Rust), save via command.
-3. Canvas knowledge graph (local/global) fed by a Rust graph-layout-ready command.
+## Next: Phase 3 entry point
+1. `crates/core-lab`: memmap2+rayon CSV/JSONL/Parquet ingest, LTTB, EMA, bands, binary encoder
+   per `docs/ipc-binary.md`; experiments watcher; runs/run_metrics tables.
+2. Hypothesis registry (hypotheses/*.md frontmatter) + experiment ledger + run diff.
+3. uPlot multi-run charts; live `![[chart:..]]` / `![[hypothesis:..]]` embeds; LaTeX table export.

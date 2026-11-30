@@ -31,4 +31,12 @@ export const SunIcon = () => (
 );
 export const MoonIcon = () => (
   <Svg><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" /></Svg>
+);export const BacklinksIcon = () => (
+  <Svg><path d="M6.5 9.5l3-3" /><path d="M9 4.2l.9-.9a2.4 2.4 0 0 1 3.4 3.4l-.9.9" /><path d="M7 11.8l-.9.9a2.4 2.4 0 0 1-3.4-3.4l.9-.9" /></Svg>
+);
+export const GraphIcon = () => (
+  <Svg><circle cx="4" cy="4.5" r="1.6" /><circle cx="12" cy="5.5" r="1.6" /><circle cx="7.5" cy="12" r="1.6" /><path d="M5.4 5.3l4.9.1M5 6l2 4.6M11 7l-2.4 3.7" /></Svg>
+);
+export const FitIcon = () => (
+  <Svg><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></Svg>
 );

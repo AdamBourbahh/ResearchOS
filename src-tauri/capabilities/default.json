@@ -17,6 +17,13 @@
     "allow-workspace-events",
     "allow-workspace-forget",
     "allow-workspace-list",
-    "allow-workspace-open"
+    "allow-workspace-open",
+    "allow-complete-links",
+    "allow-graph-query",
+    "allow-links-backlinks",
+    "allow-links-unlinked",
+    "allow-note-create",
+    "allow-note-resolve",
+    "allow-note-write"
   ]
 }

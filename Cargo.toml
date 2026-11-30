@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 # Crates join this list in the phase that implements them (see docs/ARCHITECTURE.md).
-members = ["crates/core-domain", "crates/core-storage", "src-tauri"]
+members = ["crates/core-domain", "crates/core-parse", "crates/core-storage", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -24,6 +24,9 @@ rayon = "1.12.0"
 parking_lot = "0.13.0"
 walkdir = "2.5.1"
 tempfile = "3.27.0"
+pulldown-cmark = { version = "0.13.6", default-features = false }
+serde_yaml_ng = "0.10.0"
+unicode-normalization = "0.1.26"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

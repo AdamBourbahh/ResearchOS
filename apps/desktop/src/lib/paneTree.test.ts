@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_PANES, closePane, focusNext, focusPane, focusedLeaf, initialPaneState, leaves, openNoteInFocused, splitFocused,
+  MAX_PANES, closePane, focusNext, focusPane, focusedLeaf, initialPaneState, leaves, noteIdOf, openGraph, openNoteBeside, openNoteInFocused, setGraphScope, splitFocused,
 } from "./paneTree";
 
 describe("paneTree", () => {
   it("starts with one empty focused pane", () => {
     const s = initialPaneState();
     expect(leaves(s.root)).toHaveLength(1);
-    expect(focusedLeaf(s)?.noteId).toBeNull();
+    expect(noteIdOf(focusedLeaf(s))).toBeNull();
   });
 
   it("splits the focused pane, duplicates its note and focuses the new pane", () => {
     let s = openNoteInFocused(initialPaneState(), "a");
     s = splitFocused(s, "row");
-    expect(leaves(s.root).map((l) => l.noteId)).toEqual(["a", "a"]);
+    expect(leaves(s.root).map((l) => noteIdOf(l))).toEqual(["a", "a"]);
     expect(s.focusedId).not.toBe("p1");
     expect(s.root.type === "split" && s.root.dir).toBe("row");
   });
@@ -44,7 +44,7 @@ describe("paneTree", () => {
   it("closing the last pane only empties it", () => {
     const s = closePane(openNoteInFocused(initialPaneState(), "a"), "p1");
     expect(leaves(s.root)).toHaveLength(1);
-    expect(focusedLeaf(s)?.noteId).toBeNull();
+    expect(noteIdOf(focusedLeaf(s))).toBeNull();
   });
 
   it("ignores unknown ids", () => {
@@ -71,7 +71,68 @@ describe("paneTree", () => {
     let s = splitFocused(initialPaneState(), "row");
     s = openNoteInFocused(s, "z");
     const l = leaves(s.root);
-    expect(l[0]?.noteId).toBeNull();
-    expect(l[1]?.noteId).toBe("z");
+    expect(noteIdOf(l[0])).toBeNull();
+    expect(noteIdOf(l[1])).toBe("z");
+  });
+
+  describe("graph panes", () => {
+    const local = { type: "local" as const, note: "a", depth: 1 };
+
+    it("tracks the last focused note so local graphs can follow it", () => {
+      let s = openNoteInFocused(initialPaneState(), "a");
+      expect(s.lastNoteId).toBe("a");
+      s = openGraph(s, { type: "global" });
+      expect(focusedLeaf(s)?.content?.kind).toBe("graph");
+      expect(s.lastNoteId).toBe("a");
+      s = focusPane(s, "p1");
+      expect(s.lastNoteId).toBe("a");
+    });
+
+    it("opens a graph in a new split beside a note, keeping the note", () => {
+      const s = openGraph(openNoteInFocused(initialPaneState(), "a"), local);
+      const l = leaves(s.root);
+      expect(l.map((x) => x.content?.kind)).toEqual(["note", "graph"]);
+      expect(s.focusedId).toBe(l[1]?.id);
+    });
+
+    it("uses an empty pane directly and reuses an existing graph pane", () => {
+      let s = openGraph(initialPaneState(), { type: "global" });
+      expect(leaves(s.root)).toHaveLength(1);
+      s = splitFocused(openNoteInFocused(s, "a"), "row");
+      s = openGraph(s, { type: "global" });
+      s = openGraph(s, local);
+      expect(leaves(s.root).filter((l) => l.content?.kind === "graph")).toHaveLength(1);
+    });
+
+    it("takes over the focused pane at MAX_PANES", () => {
+      let s = openNoteInFocused(initialPaneState(), "a");
+      for (let i = 0; i < 5; i++) s = splitFocused(s, i % 2 ? "row" : "column");
+      expect(leaves(s.root)).toHaveLength(MAX_PANES);
+      s = openGraph(s, { type: "global" });
+      expect(leaves(s.root)).toHaveLength(MAX_PANES);
+      expect(focusedLeaf(s)?.content?.kind).toBe("graph");
+    });
+
+    it("setGraphScope only changes graph panes", () => {
+      let s = openGraph(openNoteInFocused(initialPaneState(), "a"), local);
+      const g = s.focusedId;
+      s = setGraphScope(s, g, { ...local, depth: 3 });
+      expect(findContent(s, g)).toEqual({ kind: "graph", scope: { ...local, depth: 3 } });
+      expect(setGraphScope(s, "p1", { type: "global" })).toBe(s);
+    });
+
+    it("openNoteBeside prefers another pane, else replaces the graph", () => {
+      let s = openGraph(openNoteInFocused(initialPaneState(), "a"), { type: "global" });
+      const g = s.focusedId;
+      s = openNoteBeside(s, "b", g);
+      expect(noteIdOf(focusedLeaf(s))).toBe("b");
+      expect(findContent(s, g)?.kind).toBe("graph");
+      const solo = openNoteBeside(openGraph(initialPaneState(), { type: "global" }), "c", "p1");
+      expect(noteIdOf(focusedLeaf(solo))).toBe("c");
+    });
   });
 });
+
+function findContent(s: ReturnType<typeof initialPaneState>, id: string) {
+  return leaves(s.root).find((l) => l.id === id)?.content;
+}

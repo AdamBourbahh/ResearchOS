@@ -1,0 +1,16 @@
+//! Pure parsers for ResearchOS: Markdown notes and BibTeX files. No I/O.
+//!
+//! * [`parse_note`]: frontmatter, headings, `[[wikilinks]]`, `![[transclusions]]`,
+//!   `[@citations]`, inline `#tags` and a plain-text body for full-text search. Code blocks,
+//!   inline code and `$math$` are never scanned for links or tags.
+//! * [`parse_bibtex`]: `.bib` files to [`core_domain::Paper`] entries, tolerant of malformed
+//!   entries (reported as [`BibError`], parsing continues).
+
+mod bib;
+mod latex;
+mod note;
+
+pub use bib::{BibError, BibParse, parse_bibtex};
+pub use note::{Heading, ParsedLink, ParsedNote, frontmatter_lines, parse_note};
+
+pub use core_domain::LinkKind;

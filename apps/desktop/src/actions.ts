@@ -1,6 +1,7 @@
 import { PALETTE_COMMAND } from "./keymap";
 import { nf } from "./lib/format";
 import { pickFolder } from "./ipc/workspace";
+import { useEditorPrefs } from "./stores/editorPrefs";
 import { usePalette } from "./stores/palette";
 import { usePanes } from "./stores/panes";
 import { useTheme } from "./stores/theme";
@@ -39,6 +40,25 @@ export function runCommand(id: string): void {
       break;
     case "pane.focusNext":
       if (hasWorkspace) panes.focusNext();
+      break;
+    case "pane.toggleBacklinks":
+      if (hasWorkspace) useUi.getState().toggleBacklinks();
+      break;
+    case "note.new":
+      if (hasWorkspace) useUi.getState().setNewNoteOpen(true);
+      break;
+    case "graph.global":
+      if (hasWorkspace) panes.showGraph({ type: "global" });
+      break;
+    case "graph.local": {
+      if (!hasWorkspace) break;
+      const note = panes.lastNoteId;
+      if (note) panes.showGraph({ type: "local", note, depth: 1 });
+      else notify("Open a note first to see its local graph");
+      break;
+    }
+    case "editor.toggleVim":
+      useEditorPrefs.getState().toggleVim();
       break;
     case "theme.toggle":
       useTheme.getState().toggle();

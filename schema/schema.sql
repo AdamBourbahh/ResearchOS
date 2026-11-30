@@ -1,4 +1,4 @@
--- ResearchOS SQLite cache, schema v1.
+-- ResearchOS SQLite cache, schema v2.
 --
 -- This database is a REBUILDABLE CACHE. Plain files in the workspace are the source of
 -- truth (Markdown+YAML, .bib, JSON/CSV/JSONL, .researchos/*.jsonl logs). If
@@ -11,7 +11,7 @@
 
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 
 CREATE TABLE meta (
   key   TEXT PRIMARY KEY,
@@ -36,16 +36,39 @@ CREATE TABLE notes (
   updated_ms INTEGER NOT NULL
 ) WITHOUT ROWID;
 
--- Outgoing references found by core-parse. dst is a raw link target
--- (note id, '@citekey', 'hypothesis:H-01', 'run:x', 'sota:name', 'chart:...').
-CREATE TABLE links (
-  src  TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-  dst  TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('wikilink','cite','transclude')),
-  line INTEGER NOT NULL,
-  PRIMARY KEY (src, dst, kind, line)
+-- Resolution keys of a note, all lowercased: wikilink targets are resolved through this table.
+-- rank: 0 = note id (path), 1 = file stem, 2 = title, 3 = frontmatter alias (lowest rank wins).
+CREATE TABLE note_keys (
+  key     TEXT NOT NULL,
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  rank    INTEGER NOT NULL CHECK (rank BETWEEN 0 AND 3),
+  PRIMARY KEY (key, note_id)
 ) WITHOUT ROWID;
-CREATE INDEX links_dst ON links(dst, kind);   -- backlinks
+CREATE INDEX note_keys_note ON note_keys(note_id);
+
+CREATE TABLE tags (
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  tag     TEXT NOT NULL,
+  PRIMARY KEY (note_id, tag)
+) WITHOUT ROWID;
+CREATE INDEX tags_tag ON tags(tag);
+
+-- Outgoing references found by core-parse. dst is a raw link target without heading
+-- (note id / title / alias, '@citekey', 'hypothesis:H-01', 'run:x', 'sota:name', 'chart:...');
+-- dst_key is its lowercased form used to join against note_keys. col is the 1-based char
+-- column of the token, context the source line trimmed to <= 200 chars around the link.
+CREATE TABLE links (
+  src     TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+  dst     TEXT NOT NULL,
+  dst_key TEXT NOT NULL,
+  kind    TEXT NOT NULL CHECK (kind IN ('wikilink','cite','transclude')),
+  line    INTEGER NOT NULL,
+  col     INTEGER NOT NULL DEFAULT 0,
+  heading TEXT,
+  context TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (src, dst, kind, line, col)
+) WITHOUT ROWID;
+CREATE INDEX links_dst ON links(dst_key, kind);   -- backlinks
 
 -- Literature ------------------------------------------------------------------------------
 
@@ -57,9 +80,10 @@ CREATE TABLE papers (
   doi      TEXT,
   arxiv_id TEXT,
   pdf_path TEXT,
-  bib_path TEXT NOT NULL,                   -- .bib file the entry came from
+  bib_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,  -- .bib file the entry came from
   json     TEXT NOT NULL                    -- full core_domain::Paper
 ) WITHOUT ROWID;
+CREATE INDEX papers_bib ON papers(bib_path);
 CREATE INDEX papers_doi ON papers(doi) WHERE doi IS NOT NULL;
 CREATE INDEX papers_arxiv ON papers(arxiv_id) WHERE arxiv_id IS NOT NULL;
 

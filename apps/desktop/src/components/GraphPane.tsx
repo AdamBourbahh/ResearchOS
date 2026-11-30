@@ -1,0 +1,412 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { GraphData } from "../bindings/GraphData";
+import type { GraphScope } from "../bindings/GraphScope";
+import { graphQuery } from "../ipc/graph";
+import { subscribeApp } from "../lib/bus";
+import { boundsOfXY, fitBounds, panBy, zoomAround, type Camera } from "../lib/graphCamera";
+import { buildGraphModel, hitNode, type GraphModel } from "../lib/graphModel";
+import { splitTarget } from "../lib/links";
+import { offerCreate } from "../lib/noteActions";
+import { usePanes } from "../stores/panes";
+import { useTheme } from "../stores/theme";
+import { notify, reportError } from "../stores/toast";
+
+const REQUERY_DEBOUNCE_MS = 400;
+const CLICK_SLOP_PX = 4;
+const LABEL_CAP = 250;
+const LABEL_ALWAYS_BELOW = 60;
+const LABEL_ZOOM_FACTOR = 2.5;
+
+interface Colors { note: string; paper: string; missing: string; edge: string; edgeHot: string; fg: string; dim: string; halo: string }
+
+function readColors(): Colors {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
+  return {
+    note: v("--color-kind-note", "#9a8cff"),
+    paper: v("--color-kind-paper", "#5db5e8"),
+    missing: v("--color-faint", "#596478"),
+    edge: v("--color-line-strong", "#2f3a4a"),
+    edgeHot: v("--color-accent", "#9a8cff"),
+    fg: v("--color-fg", "#d9dfe8"),
+    dim: v("--color-dim", "#8b96a8"),
+    halo: v("--color-surface", "#10141a"),
+  };
+}
+
+const scopeKey = (s: GraphScope) => (s.type === "global" ? "global" : `local:${s.note}:${s.depth}`);
+
+interface Props { leafId: string; scope: GraphScope }
+
+export default function GraphPane({ leafId, scope }: Props) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const model = useRef<GraphModel | null>(null);
+  const cam = useRef<Camera>({ x: 0, y: 0, zoom: 1 });
+  const fitZoom = useRef(1);
+  const size = useRef({ w: 0, h: 0 });
+  const hover = useRef(-1);
+  const hot = useRef<Uint8Array | null>(null);
+  const colors = useRef<Colors | null>(null);
+  const raf = useRef(0);
+  const pendingFit = useRef(true);
+  const seq = useRef(0);
+  const theme = useTheme((s) => s.theme);
+  const lastNote = usePanes((s) => s.lastNoteId);
+  const [info, setInfo] = useState<{ nodes: number; edges: number; truncated: boolean } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const key = scopeKey(scope);
+
+  const draw = useCallback(() => {
+    const cv = canvas.current;
+    const m = model.current;
+    const ctx = cv?.getContext("2d");
+    if (!cv || !ctx) return;
+    const { w, h } = size.current;
+    const dpr = window.devicePixelRatio || 1;
+    const pw = Math.max(1, Math.round(w * dpr));
+    const ph = Math.max(1, Math.round(h * dpr));
+    if (cv.width !== pw || cv.height !== ph) {
+      cv.width = pw;
+      cv.height = ph;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!m || m.n === 0) return;
+    const c = (colors.current ??= readColors());
+    const { x: cx, y: cy, zoom } = cam.current;
+    const ox = w / 2 - cx * zoom;
+    const oy = h / 2 - cy * zoom;
+    const hv = hover.current;
+    const marks = hot.current;
+    const dimOthers = hv >= 0;
+
+    // edges: plain ones in one path per style, incident ones on top in the accent colour
+    const margin = 12;
+    const pass = (hotPass: boolean, style: number) => {
+      ctx.beginPath();
+      let any = false;
+      for (let k = 0; k < m.esrc.length; k++) {
+        if ((m.ekind[k] === 1 ? 1 : 0) !== style && !hotPass) continue;
+        const a = m.esrc[k]!, b = m.edst[k]!;
+        const isHot = hv >= 0 && (a === hv || b === hv);
+        if (isHot !== hotPass) continue;
+        const x1 = m.xs[a]! * zoom + ox, y1 = m.ys[a]! * zoom + oy;
+        const x2 = m.xs[b]! * zoom + ox, y2 = m.ys[b]! * zoom + oy;
+        if ((x1 < -margin && x2 < -margin) || (x1 > w + margin && x2 > w + margin) || (y1 < -margin && y2 < -margin) || (y1 > h + margin && y2 > h + margin)) continue;
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        any = true;
+      }
+      return any;
+    };
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = c.edge;
+    ctx.globalAlpha = dimOthers ? 0.25 : 0.7;
+    ctx.setLineDash([]);
+    if (pass(false, 0)) ctx.stroke();
+    ctx.setLineDash([3, 3]);
+    if (pass(false, 1)) ctx.stroke();
+    ctx.setLineDash([]);
+    if (hv >= 0) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = c.edgeHot;
+      ctx.lineWidth = 1.4;
+      if (pass(true, 0)) ctx.stroke();
+    }
+
+    // nodes: batched by (kind, dimmed)
+    const fills: string[] = [c.note, c.paper, c.missing];
+    let visible = 0;
+    for (let kind = 0; kind < 3; kind++) {
+      for (let dimmed = 0; dimmed < 2; dimmed++) {
+        ctx.beginPath();
+        let any = false;
+        for (let i = 0; i < m.n; i++) {
+          if (m.kind[i] !== kind) continue;
+          const isDim = dimOthers && !marks?.[i];
+          if ((isDim ? 1 : 0) !== dimmed) continue;
+          const sx = m.xs[i]! * zoom + ox, sy = m.ys[i]! * zoom + oy;
+          const r = m.radius[i]!;
+          if (sx < -r || sx > w + r || sy < -r || sy > h + r) continue;
+          if (kind === 0 && dimmed === 0) visible++;
+          ctx.moveTo(sx + r, sy);
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          any = true;
+        }
+        if (!any) continue;
+        ctx.globalAlpha = dimmed ? 0.3 : 1;
+        if (kind === 2) {
+          ctx.strokeStyle = fills[kind]!;
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = fills[kind]!;
+          ctx.fill();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+    if (hv >= 0) {
+      const r = m.radius[hv]!;
+      ctx.beginPath();
+      ctx.arc(m.xs[hv]! * zoom + ox, m.ys[hv]! * zoom + oy, r + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = c.edgeHot;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // labels: everything above the zoom threshold, otherwise only the hovered node and its neighbours
+    const labelAll = m.n <= LABEL_ALWAYS_BELOW || zoom >= fitZoom.current * LABEL_ZOOM_FACTOR || visible <= LABEL_ALWAYS_BELOW;
+    if (labelAll || hv >= 0) {
+      ctx.font = "11px Inter, system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 3;
+      let drawn = 0;
+      for (let i = 0; i < m.n && drawn < LABEL_CAP; i++) {
+        const isMarked = marks?.[i] === 1;
+        if (!labelAll && !isMarked) continue;
+        const sx = m.xs[i]! * zoom + ox, sy = m.ys[i]! * zoom + oy;
+        if (sx < -40 || sx > w + 40 || sy < -10 || sy > h + 10) continue;
+        const nd = m.data.nodes[i]!;
+        const text = nd.title.length > 28 ? `${nd.title.slice(0, 27)}…` : nd.title;
+        const tx = sx + m.radius[i]! + 4;
+        ctx.globalAlpha = dimOthers && !isMarked ? 0.35 : 1;
+        ctx.strokeStyle = c.halo;
+        ctx.strokeText(text, tx, sy);
+        ctx.fillStyle = i === hv ? c.fg : c.dim;
+        ctx.fillText(text, tx, sy);
+        drawn++;
+      }
+      ctx.globalAlpha = 1;
+    }
+  }, []);
+
+  const render = useCallback(() => {
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      draw();
+    });
+  }, [draw]);
+
+  const fit = useCallback(() => {
+    const m = model.current;
+    const { w, h } = size.current;
+    if (!m || w <= 0 || h <= 0) return;
+    cam.current = fitBounds(boundsOfXY(m.xs, m.ys), size.current, 48);
+    fitZoom.current = cam.current.zoom;
+    pendingFit.current = false;
+    render();
+  }, [render]);
+
+  // load / reload the graph
+  const load = useCallback(
+    async (refit: boolean) => {
+      const mine = ++seq.current;
+      try {
+        const data: GraphData = await graphQuery(scope);
+        if (mine !== seq.current) return;
+        const m = buildGraphModel(data);
+        model.current = m;
+        hot.current = new Uint8Array(m.n);
+        hover.current = -1;
+        setInfo({ nodes: m.n, edges: m.esrc.length, truncated: data.truncated });
+        setLoading(false);
+        if (refit || pendingFit.current) {
+          pendingFit.current = true;
+          fit();
+        } else render();
+      } catch (e) {
+        if (mine === seq.current) {
+          setLoading(false);
+          reportError(e);
+        }
+      }
+    },
+    // scope identity is its key; the object may be re-created on every pane update
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key, fit, render],
+  );
+
+  useEffect(() => {
+    setLoading(true);
+    pendingFit.current = true;
+    void load(true);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = subscribeApp((e) => {
+      if (e.type === "graph-fit") {
+        if (e.leafId === leafId) fit();
+        return;
+      }
+      if (e.type === "saved") return; // the indexer reports it as "index" shortly after
+      clearTimeout(timer);
+      timer = setTimeout(() => void load(false), REQUERY_DEBOUNCE_MS);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+      seq.current++;
+    };
+  }, [load, fit, leafId]);
+
+  // local graphs follow the last focused note pane
+  useEffect(() => {
+    if (scope.type === "local" && lastNote && lastNote !== scope.note) {
+      usePanes.getState().setGraphScope(leafId, { type: "local", note: lastNote, depth: scope.depth });
+    }
+  }, [scope, lastNote, leafId]);
+
+  // theme tokens changed
+  useEffect(() => {
+    colors.current = null;
+    render();
+  }, [theme, render]);
+
+  // size + pointer interaction
+  useEffect(() => {
+    const el = wrap.current;
+    const cv = canvas.current;
+    if (!el || !cv) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      size.current = { w: Math.max(0, Math.floor(r.width)), h: Math.max(0, Math.floor(r.height)) };
+      cv.style.width = `${size.current.w}px`;
+      cv.style.height = `${size.current.h}px`;
+      if (pendingFit.current && model.current) fit();
+      else render();
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+
+    let drag: { x: number; y: number; startX: number; startY: number; moved: boolean } | null = null;
+    const local = (e: { clientX: number; clientY: number }) => {
+      const r = cv.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const setHover = (i: number) => {
+      const m = model.current;
+      const marks = hot.current;
+      if (!m || !marks || i === hover.current) return;
+      const prev = hover.current;
+      if (prev >= 0) {
+        marks[prev] = 0;
+        for (let k = m.adjStart[prev]!; k < m.adjStart[prev + 1]!; k++) marks[m.adj[k]!] = 0;
+      }
+      hover.current = i;
+      if (i >= 0) {
+        marks[i] = 1;
+        for (let k = m.adjStart[i]!; k < m.adjStart[i + 1]!; k++) marks[m.adj[k]!] = 1;
+      }
+      cv.style.cursor = i >= 0 ? "pointer" : drag ? "grabbing" : "grab";
+      render();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      cv.setPointerCapture(e.pointerId);
+      cv.focus();
+      const p = local(e);
+      drag = { x: p.x, y: p.y, startX: p.x, startY: p.y, moved: false };
+    };
+    const onMove = (e: PointerEvent) => {
+      const p = local(e);
+      if (drag) {
+        if (!drag.moved && Math.hypot(p.x - drag.startX, p.y - drag.startY) > CLICK_SLOP_PX) {
+          drag.moved = true;
+          setHover(-1);
+          cv.style.cursor = "grabbing";
+        }
+        if (drag.moved) {
+          cam.current = panBy(cam.current, p.x - drag.x, p.y - drag.y);
+          drag.x = p.x;
+          drag.y = p.y;
+          render();
+        }
+        return;
+      }
+      const m = model.current;
+      if (m) setHover(hitNode(m, cam.current, size.current, p.x, p.y));
+    };
+    const onUp = (e: PointerEvent) => {
+      const d = drag;
+      drag = null;
+      if (cv.hasPointerCapture(e.pointerId)) cv.releasePointerCapture(e.pointerId);
+      cv.style.cursor = hover.current >= 0 ? "pointer" : "grab";
+      const m = model.current;
+      if (!d || d.moved || !m) return;
+      const p = local(e);
+      const i = hitNode(m, cam.current, size.current, p.x, p.y);
+      if (i < 0) return;
+      const node = m.data.nodes[i]!;
+      if (node.kind === "note") void usePanes.getState().openNoteBeside(node.id, leafId);
+      else if (node.kind === "paper") notify(`Paper ${node.title}: the reader lands with the Literature phase`);
+      else offerCreate(node.title || splitTarget(node.id).page || node.id);
+    };
+    const onLeave = () => {
+      if (!drag) setHover(-1);
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const p = local(e);
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      cam.current = zoomAround(cam.current, size.current, Math.exp(-dy * 0.0016), p.x, p.y);
+      render();
+    };
+    cv.addEventListener("pointerdown", onDown);
+    cv.addEventListener("pointermove", onMove);
+    cv.addEventListener("pointerup", onUp);
+    cv.addEventListener("pointerleave", onLeave);
+    cv.addEventListener("wheel", onWheel, { passive: false });
+    cv.style.cursor = "grab";
+    return () => {
+      ro.disconnect();
+      cv.removeEventListener("pointerdown", onDown);
+      cv.removeEventListener("pointermove", onMove);
+      cv.removeEventListener("pointerup", onUp);
+      cv.removeEventListener("pointerleave", onLeave);
+      cv.removeEventListener("wheel", onWheel);
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
+    };
+  }, [fit, render, leafId]);
+
+  const onKey = (e: React.KeyboardEvent) => {
+    const { w, h } = size.current;
+    if (e.key === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      fit();
+    } else if (e.key === "+" || e.key === "=" || e.key === "-") {
+      e.preventDefault();
+      cam.current = zoomAround(cam.current, size.current, e.key === "-" ? 1 / 1.25 : 1.25, w / 2, h / 2);
+      render();
+    }
+  };
+
+  return (
+    <div ref={wrap} className="relative h-full w-full overflow-hidden bg-surface">
+      <canvas
+        ref={canvas}
+        tabIndex={0}
+        role="img"
+        aria-label={scope.type === "global" ? "Global knowledge graph" : "Local knowledge graph"}
+        onKeyDown={onKey}
+        className="block touch-none"
+      />
+      <div className="pointer-events-none absolute bottom-2 left-3 flex flex-col gap-0.5 font-mono text-2xs tabular-nums text-faint">
+        {info && (
+          <span>
+            {info.nodes.toLocaleString()} nodes {"·"} {info.edges.toLocaleString()} edges
+          </span>
+        )}
+        {info?.truncated && <span className="text-warn">Truncated: only the best-connected nodes are shown</span>}
+        <span>drag to pan {"·"} wheel to zoom {"·"} f to fit</span>
+      </div>
+      {!loading && info && info.nodes === 0 && (
+        <p className="absolute inset-0 flex items-center justify-center text-sm text-faint">No links to draw yet. Link notes with [[wikilinks]] and they appear here.</p>
+      )}
+      {loading && <p className="absolute left-3 top-2 text-sm text-faint">Loading graph{"…"}</p>}
+    </div>
+  );
+}
