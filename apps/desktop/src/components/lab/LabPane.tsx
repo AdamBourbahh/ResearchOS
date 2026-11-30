@@ -172,6 +172,9 @@ function Runs({ selected }: { selected: string | null }) {
     : (metrics.find((m) => m !== "step" && m !== "time") ??
       metrics[0] ??
       "loss");
+  // `step` is implicit (row index) in Rust; other x columns must exist in every run.
+  const xColumns = Array.from(new Set(["step", ...metrics]));
+  const activeX = xColumns.includes(x) ? x : "step";
   const toggle = (r: ExperimentRun) => {
     setLatex(null);
     setChosen((rs) =>
@@ -335,10 +338,10 @@ function Runs({ selected }: { selected: string | null }) {
               <select
                 aria-label="X axis"
                 className={input}
-                value={x}
+                value={activeX}
                 onChange={(e) => setX(e.target.value)}
               >
-                {Array.from(new Set(["step", "time", ...metrics])).map((m) => (
+                {xColumns.map((m) => (
                   <option key={m}>{m}</option>
                 ))}
               </select>
@@ -385,7 +388,7 @@ function Runs({ selected }: { selected: string | null }) {
               request={{
                 runIds: chosen.map((r) => r.id),
                 metric: activeMetric,
-                x,
+                x: activeX,
                 maxPoints: 4096,
                 smooth,
                 band: chosen.length < 2 ? "none" : band,

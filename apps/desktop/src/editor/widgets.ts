@@ -26,12 +26,56 @@ const widgetRoots=new WeakMap<HTMLElement,()=>void>();
 const removed=new WeakSet<HTMLElement>();
 const measurements=new WeakMap<HTMLElement,ResizeObserver>();
 
+/** Load a note transclusion into `el`; existing content stays until the new content arrives. */
+function fillNote(el: HTMLElement, target: string): void {
+  const token = (fillTokens.get(el) ?? 0) + 1;
+  fillTokens.set(el, token);
+  const current = () => fillTokens.get(el) === token && !removed.has(el);
+  void loadEmbed(target).then(
+    (r) => {
+      if (!current()) return;
+      el.classList.remove("cm-embed-missing");
+      if (!r) {
+        el.classList.add("cm-embed-missing");
+        el.replaceChildren(`No note matches "${target}"`);
+        return;
+      }
+      const head = document.createElement("div");
+      head.className = "cm-embed-head";
+      const title = document.createElement("span");
+      title.textContent = r.title;
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "open";
+      open.className = "cm-embed-open";
+      open.addEventListener("click", () => void usePanes.getState().openNote(r.id));
+      head.append(title, open);
+      const body = document.createElement("pre");
+      body.textContent = r.preview.lines.join("\n") + (r.preview.truncated ? "\n…" : "");
+      el.replaceChildren(head, body);
+    },
+    () => {
+      if (!current()) return;
+      el.classList.add("cm-embed-missing");
+      el.replaceChildren("Could not load the embedded note");
+    },
+  );
+}
+const fillTokens = new WeakMap<HTMLElement, number>();
+
 export class EmbedWidget extends WidgetType {
   constructor(readonly target: string, readonly rev: number) {
     super();
   }
+  // Lab embeds subscribe to entity changes themselves: rebuilding them on every autosave would
+  // destroy uPlot, lose zoom and flash "Loading live view…". Note transclusions refresh via updateDOM.
   eq(o: EmbedWidget): boolean {
-    return o.target === this.target && o.rev === this.rev;
+    return o.target === this.target && (embedTypeOf(this.target) !== null || o.rev === this.rev);
+  }
+  updateDOM(dom: HTMLElement): boolean {
+    if (!dom.classList.contains("cm-embed-note")) return false;
+    fillNote(dom, this.target);
+    return true;
   }
   toDOM(view: EditorView): HTMLElement {
     const el = document.createElement("div");
@@ -52,33 +96,7 @@ export class EmbedWidget extends WidgetType {
     }
     el.className = "cm-embed cm-embed-note";
     el.textContent = "Loading…";
-    void loadEmbed(this.target).then(
-      (r) => {
-        el.textContent = "";
-        if (!r) {
-          el.classList.add("cm-embed-missing");
-          el.textContent = `No note matches "${this.target}"`;
-          return;
-        }
-        const head = document.createElement("div");
-        head.className = "cm-embed-head";
-        const title = document.createElement("span");
-        title.textContent = r.title;
-        const open = document.createElement("button");
-        open.type = "button";
-        open.textContent = "open";
-        open.className = "cm-embed-open";
-        open.addEventListener("click", () => void usePanes.getState().openNote(r.id));
-        head.append(title, open);
-        const body = document.createElement("pre");
-        body.textContent = r.preview.lines.join("\n") + (r.preview.truncated ? "\n…" : "");
-        el.append(head, body);
-      },
-      () => {
-        el.classList.add("cm-embed-missing");
-        el.textContent = "Could not load the embedded note";
-      },
-    );
+    fillNote(el, this.target);
     return el;
   }
   destroy(el: HTMLElement): void {

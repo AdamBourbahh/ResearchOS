@@ -75,6 +75,38 @@ it("selects runs, compares them in Rust and exports a table", async () => {
   ).toContain("tabular");
   expect(labExportTable).toHaveBeenCalledWith(["a.csv", "b.csv"], ["loss"]);
 });
+it("offers only x columns present in every selected run", async () => {
+  const withTime = (id: string): ExperimentRun => ({
+    ...run(id),
+    metrics: [
+      ...run(id).metrics,
+      { name: "time", nPoints: 20, min: 0, max: 9, last: 9 },
+    ],
+  });
+  vi.mocked(labRuns).mockResolvedValue({
+    runs: [withTime("a.csv"), run("b.csv")],
+    total: 2,
+  });
+  vi.mocked(labRun).mockImplementation(async (id) =>
+    id === "a.csv" ? withTime(id) : run(id),
+  );
+  render(<LabPane tab="runs" selected={null} />);
+  fireEvent.click(await screen.findByLabelText("Select a.csv"));
+  await screen.findByLabelText("X axis");
+  expect(
+    Array.from(screen.getByLabelText("X axis").querySelectorAll("option")).map(
+      (o) => o.textContent,
+    ),
+  ).toContain("time");
+  fireEvent.click(screen.getByLabelText("Select b.csv"));
+  await waitFor(() =>
+    expect(
+      Array.from(
+        screen.getByLabelText("X axis").querySelectorAll("option"),
+      ).map((o) => o.textContent),
+    ).toEqual(["step", "loss"]),
+  );
+});
 it("opens a selected run outside the current ledger page", async () => {
   render(<LabPane tab="runs" selected="outside.csv" />);
   expect(await screen.findByLabelText("Plot selection")).toHaveTextContent(
