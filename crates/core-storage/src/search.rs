@@ -229,11 +229,17 @@ impl Index {
             if !q.wants(kind) {
                 continue;
             }
+            // A paper can match through two documents (metadata and PDF text); rows arrive
+            // best-first, so the first one supplies score and snippet.
             let c = merged.entry((kind, ref_id)).or_default();
-            c.title = title;
-            let snippet = snippet.trim();
-            c.snippet = (!snippet.is_empty()).then(|| snippet.to_owned());
-            c.bm25 = Some(bm25);
+            if !title.is_empty() {
+                c.title = title;
+            }
+            if c.bm25.is_none() {
+                let snippet = snippet.trim();
+                c.snippet = (!snippet.is_empty()).then(|| snippet.to_owned());
+                c.bm25 = Some(bm25);
+            }
         }
         Ok(())
     }
@@ -246,7 +252,15 @@ impl Index {
             .collect::<Vec<_>>()
             .join(",");
         let mut stmt = reader.prepare_cached(
-            "SELECT d.kind, d.ref_id, d.title, bm25(search_fts, 10.0, 1.0),
+            // PDF text documents ('<key>#pdf', no title) map back to their paper.
+            "SELECT d.kind,
+                    CASE WHEN d.kind = 'paper' AND d.ref_id GLOB '*#pdf'
+                         THEN substr(d.ref_id, 1, length(d.ref_id) - 4) ELSE d.ref_id END,
+                    CASE WHEN d.kind = 'paper' AND d.ref_id GLOB '*#pdf'
+                         THEN coalesce((SELECT p.title FROM papers p
+                                        WHERE p.cite_key = substr(d.ref_id, 1, length(d.ref_id) - 4)), '')
+                         ELSE d.title END,
+                    bm25(search_fts, 10.0, 1.0),
                     snippet(search_fts, 1, '', '', '…', 10)
              FROM search_fts JOIN search_docs d ON d.id = search_fts.rowid
              WHERE search_fts MATCH ?1 AND (?3='' OR instr(',' || ?3 || ',', ',' || d.kind || ',')>0) ORDER BY 4 LIMIT ?2",

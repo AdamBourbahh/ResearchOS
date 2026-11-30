@@ -1,10 +1,10 @@
 //! Fixed-host, single-record provider clients for user-initiated imports.
 use std::{
     io::{Read, Write},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use core_domain::{Author, IpcError, IpcErrorCode, Paper};
+use core_domain::{Author, Paper};
 use parking_lot::Mutex;
 use reqwest::{
     StatusCode,
@@ -13,30 +13,60 @@ use reqwest::{
 use serde::Deserialize;
 use url::Url;
 
-type Result<T> = std::result::Result<T, IpcError>;
+use crate::ProviderError;
+
+type Result<T> = std::result::Result<T, ProviderError>;
 const METADATA_MAX: u64 = 4 * 1024 * 1024;
 const PDF_MAX: u64 = 100 * 1024 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Blocking reqwest applies this per operation: waiting for the response headers and each
+/// body read. There is deliberately no total deadline, so a slow but live PDF download
+/// completes (its size is capped by `PDF_MAX` instead).
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 static ARXIV: Mutex<Option<Instant>> = Mutex::new(None);
 static CROSSREF: Mutex<Option<Instant>> = Mutex::new(None);
 
-fn error(message: impl Into<String>) -> IpcError {
-    IpcError::new(IpcErrorCode::Network, message)
+fn error(message: impl Into<String>) -> ProviderError {
+    ProviderError::Network(message.into())
 }
-fn invalid(message: impl Into<String>) -> IpcError {
-    IpcError::new(IpcErrorCode::InvalidInput, message)
+fn invalid(message: impl Into<String>) -> ProviderError {
+    ProviderError::InvalidInput(message.into())
+}
+fn io_error(err: std::io::Error) -> ProviderError {
+    ProviderError::Io(err.to_string())
 }
 
-fn request<T>(
-    url: Url,
-    lock: &Mutex<Option<Instant>>,
+/// Per-provider politeness gate: the earliest instant of the next request.
+#[derive(Clone, Copy)]
+struct Gate<'a> {
+    next: &'a Mutex<Option<Instant>>,
     delay: Duration,
     host: &'static str,
-    consume: impl FnOnce(Response) -> Result<T>,
-) -> Result<T> {
-    let mut next = lock.lock();
+}
+
+const ARXIV_API: Gate<'static> = Gate {
+    next: &ARXIV,
+    delay: Duration::from_secs(3),
+    host: "export.arxiv.org",
+};
+const ARXIV_PDF: Gate<'static> = Gate {
+    next: &ARXIV,
+    delay: Duration::from_secs(3),
+    host: "arxiv.org",
+};
+const CROSSREF_API: Gate<'static> = Gate {
+    next: &CROSSREF,
+    delay: Duration::from_millis(250),
+    host: "api.crossref.org",
+};
+
+/// Send one GET and return the response once its headers arrived. The gate is held only
+/// until then, so a long body download never blocks other requests to the same provider.
+fn send(url: Url, gate: Gate<'_>, read_timeout: Duration) -> Result<Response> {
+    let mut next = gate.next.lock();
     if let Some(until) = *next {
         let wait = until.saturating_duration_since(Instant::now());
-        if wait > delay {
+        if wait > gate.delay {
             return Err(error(format!(
                 "Provider rate limit. Try again in {} seconds.",
                 wait.as_secs().max(1)
@@ -44,10 +74,11 @@ fn request<T>(
         }
         std::thread::sleep(wait);
     }
-    *next = Some(Instant::now() + delay);
+    *next = Some(Instant::now() + gate.delay);
+    let host = gate.host;
     let client = Client::builder()
-        .timeout(Duration::from_secs(60))
-        .connect_timeout(Duration::from_secs(10))
+        .timeout(read_timeout)
+        .connect_timeout(CONNECT_TIMEOUT)
         .user_agent(concat!("ResearchOS/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() < 3
@@ -81,10 +112,10 @@ fn request<T>(
             "Provider rate limit. Try again in {wait} seconds."
         )));
     }
+    drop(next);
     if response.status() == StatusCode::NOT_FOUND {
-        return Err(IpcError::new(
-            IpcErrorCode::NotFound,
-            "No paper found. Check the identifier or import a BibTeX file.",
+        return Err(ProviderError::NotFound(
+            "No paper found. Check the identifier or import a BibTeX file.".into(),
         ));
     }
     let response = response
@@ -93,7 +124,7 @@ fn request<T>(
     if !response.status().is_success() {
         return Err(error("Unexpected provider redirect"));
     }
-    consume(response)
+    Ok(response)
 }
 
 fn metadata(response: Response) -> Result<Vec<u8>> {
@@ -236,18 +267,13 @@ struct ArxivAuthor {
     name: String,
 }
 
+/// Fetch one arXiv record (ID, `arXiv:` ID, abstract or PDF URL) from the Atom API.
 pub fn arxiv(value: &str) -> Result<Paper> {
     let id = arxiv_id(value)?;
     let mut url =
         Url::parse("https://export.arxiv.org/api/query").map_err(|err| error(err.to_string()))?;
     url.query_pairs_mut().append_pair("id_list", &id);
-    let bytes = request(
-        url,
-        &ARXIV,
-        Duration::from_secs(3),
-        "export.arxiv.org",
-        metadata,
-    )?;
+    let bytes = metadata(send(url, ARXIV_API, READ_TIMEOUT)?)?;
     decode_arxiv(&bytes, &id)
 }
 
@@ -265,7 +291,7 @@ fn decode_arxiv(bytes: &[u8], requested: &str) -> Result<Paper> {
                     .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
             matches.then_some((entry, id))
         })
-        .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "arXiv did not return this paper"))?;
+        .ok_or_else(|| ProviderError::NotFound("arXiv did not return this paper".into()))?;
     let authors = entry
         .author
         .into_iter()
@@ -303,6 +329,7 @@ fn decode_arxiv(bytes: &[u8], requested: &str) -> Result<Paper> {
     Ok(paper)
 }
 
+/// Download the PDF of an arXiv record into a temporary file (at most 100 MiB).
 pub fn download_arxiv(value: &str) -> Result<tempfile::NamedTempFile> {
     let id = arxiv_id(value)?;
     let mut url = Url::parse("https://arxiv.org/pdf/").map_err(|err| error(err.to_string()))?;
@@ -310,35 +337,28 @@ pub fn download_arxiv(value: &str) -> Result<tempfile::NamedTempFile> {
         .map_err(|_| error("Invalid arXiv PDF base URL"))?
         .pop_if_empty()
         .extend(id.split('/'));
-    request(
-        url,
-        &ARXIV,
-        Duration::from_secs(3),
-        "arxiv.org",
-        |mut response| {
-            if response.content_length().is_some_and(|size| size > PDF_MAX) {
-                return Err(error("arXiv PDF exceeds 100 MiB"));
-            }
-            let mut head = [0; 5];
-            response
-                .read_exact(&mut head)
-                .map_err(|err| error(err.to_string()))?;
-            if &head != b"%PDF-" {
-                return Err(error("arXiv did not return a PDF"));
-            }
-            let mut output = tempfile::NamedTempFile::new().map_err(io_error)?;
-            output.write_all(&head).map_err(io_error)?;
-            let copied = std::io::copy(&mut response.take(PDF_MAX + 1 - 5), &mut output)
-                .map_err(io_error)?;
-            if copied + 5 > PDF_MAX {
-                return Err(error("arXiv PDF exceeds 100 MiB"));
-            }
-            Ok(output)
-        },
-    )
+    save_pdf(send(url, ARXIV_PDF, READ_TIMEOUT)?)
 }
-fn io_error(err: std::io::Error) -> IpcError {
-    IpcError::new(IpcErrorCode::Io, err.to_string())
+
+fn save_pdf(mut response: Response) -> Result<tempfile::NamedTempFile> {
+    if response.content_length().is_some_and(|size| size > PDF_MAX) {
+        return Err(error("arXiv PDF exceeds 100 MiB"));
+    }
+    let mut head = [0; 5];
+    response
+        .read_exact(&mut head)
+        .map_err(|err| error(err.to_string()))?;
+    if &head != b"%PDF-" {
+        return Err(error("arXiv did not return a PDF"));
+    }
+    let mut output = tempfile::NamedTempFile::new().map_err(io_error)?;
+    output.write_all(&head).map_err(io_error)?;
+    let copied =
+        std::io::copy(&mut response.take(PDF_MAX + 1 - 5), &mut output).map_err(io_error)?;
+    if copied + 5 > PDF_MAX {
+        return Err(error("arXiv PDF exceeds 100 MiB"));
+    }
+    Ok(output)
 }
 
 #[derive(Deserialize)]
@@ -378,6 +398,7 @@ struct CrossrefDate {
     date_parts: Vec<Vec<Option<u16>>>,
 }
 
+/// Fetch one Crossref work (DOI or doi.org URL) and the DOIs of its references.
 pub fn doi(value: &str) -> Result<(Paper, Vec<String>)> {
     let id = doi_id(value)?;
     let mut url =
@@ -386,31 +407,32 @@ pub fn doi(value: &str) -> Result<(Paper, Vec<String>)> {
         .map_err(|_| error("Invalid Crossref base URL"))?
         .pop_if_empty()
         .extend(id.split('/'));
-    let bytes = request(
-        url,
-        &CROSSREF,
-        Duration::from_millis(250),
-        "api.crossref.org",
-        metadata,
-    )?;
+    let bytes = metadata(send(url, CROSSREF_API, READ_TIMEOUT)?)?;
     decode_doi(&bytes, &id)
 }
+
+/// Tag recording the DOI the user asked for when Crossref answered with the canonical DOI
+/// of an alias.
+const DOI_ALIAS_TAG: &str = "doi-alias:";
 
 fn decode_doi(bytes: &[u8], id: &str) -> Result<(Paper, Vec<String>)> {
     let work = serde_json::from_slice::<Crossref>(bytes)
         .map_err(|err| error(err.to_string()))?
         .message;
     let returned = doi_id(&work.doi)?;
+    let title = work
+        .title
+        .first()
+        .map(|title| strip_markup(title, 500))
+        .filter(|title| !title.is_empty())
+        .unwrap_or_else(|| returned.clone());
+    let mut paper = paper_stem("doi", &returned, &title)?;
     if returned != id {
-        return Err(error("Crossref returned a different DOI"));
+        // Crossref resolved an alias: keep the canonical DOI, remember the requested one.
+        paper.tags.push(format!("{DOI_ALIAS_TAG}{id}"));
     }
-    let mut paper = paper_stem(
-        "doi",
-        id,
-        work.title.first().map(String::as_str).unwrap_or(id),
-    )?;
     paper.doi = Some(returned);
-    paper.venue = work.container_title.first().map(|v| clean(v, 500));
+    paper.venue = work.container_title.first().map(|v| strip_markup(v, 500));
     paper.authors = work
         .author
         .into_iter()
@@ -425,7 +447,7 @@ fn decode_doi(bytes: &[u8], id: &str) -> Result<(Paper, Vec<String>)> {
     paper.year = work
         .issued
         .and_then(|d| d.date_parts.first()?.first().copied().flatten());
-    paper.abstract_text = work.abstract_text.map(|raw| strip_markup(&raw));
+    paper.abstract_text = work.abstract_text.map(|raw| strip_markup(&raw, 20_000));
     let refs = work
         .reference
         .into_iter()
@@ -435,24 +457,35 @@ fn decode_doi(bytes: &[u8], id: &str) -> Result<(Paper, Vec<String>)> {
     Ok((paper, refs))
 }
 
-fn strip_markup(raw: &str) -> String {
-    let mut inside = false;
-    let plain: String = raw
-        .chars()
-        .filter_map(|c| match c {
-            '<' => {
-                inside = true;
-                Some(' ')
+/// Remove JATS/HTML tags and decode entities. Block-level tags become a space; inline
+/// tags (`<i>`, `<sub>`, ...) vanish so `H<sub>2</sub>O` stays one word.
+fn strip_markup(raw: &str, cap: usize) -> String {
+    let mut plain = String::with_capacity(raw.len());
+    let mut tag: Option<String> = None;
+    for c in raw.chars() {
+        match (&mut tag, c) {
+            (None, '<') => tag = Some(String::new()),
+            (Some(name), '>') => {
+                let name = name.trim_start_matches('/');
+                let name = name
+                    .split(|c: char| c.is_whitespace() || c == '/')
+                    .next()
+                    .unwrap_or("");
+                let local = name.rsplit(':').next().unwrap_or(name);
+                if matches!(
+                    local.to_ascii_lowercase().as_str(),
+                    "p" | "title" | "sec" | "list" | "list-item" | "br" | "break" | "abstract"
+                ) {
+                    plain.push(' ');
+                }
+                tag = None;
             }
-            '>' => {
-                inside = false;
-                None
-            }
-            c => (!inside).then_some(c),
-        })
-        .collect();
+            (Some(name), c) => name.push(c),
+            (None, c) => plain.push(c),
+        }
+    }
     let decoded = quick_xml::escape::unescape(&plain).unwrap_or(std::borrow::Cow::Borrowed(&plain));
-    clean(&decoded, 20_000)
+    clean(&decoded, cap)
 }
 
 fn clean(text: &str, cap: usize) -> String {
@@ -463,6 +496,14 @@ fn clean(text: &str, cap: usize) -> String {
         .take(cap)
         .collect()
 }
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
 fn paper_stem(source: &str, id: &str, title: &str) -> Result<Paper> {
     let stem: String = id
         .chars()
@@ -487,13 +528,18 @@ fn paper_stem(source: &str, id: &str, title: &str) -> Result<Paper> {
         pdf_path: None,
         abstract_text: None,
         tags: Vec::new(),
-        added: core_storage::now_ms(),
+        added: now_ms(),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        net::{TcpListener, TcpStream},
+        sync::mpsc,
+    };
+
     #[test]
     fn arxiv_atom_and_legacy_ids() {
         let xml = br#"<feed xmlns:arxiv="http://arxiv.org/schemas/atom"><entry><id>https://arxiv.org/abs/cs.AI/0102001v2</id><title> An example </title><published>2001-02-05T00:00:00Z</published><author><name>Ada Lovelace</name></author><arxiv:doi>10.1234/Example</arxiv:doi></entry></feed>"#;
@@ -504,6 +550,7 @@ mod tests {
         assert!(decode_arxiv(xml, "cs.AI/0102001v1").is_err());
         assert!(arxiv_id("https://arxiv.org.evil.test/abs/2401.12345").is_err());
     }
+
     #[test]
     fn crossref_references_and_url_validation() {
         let json = br#"{"message":{"DOI":"10.1234/Example","title":["Test"],"abstract":"<jats:p>A &amp; B</jats:p>","issued":{"date-parts":[[2024,1]]},"reference":[{"DOI":"10.4567/Ref"},{}]}}"#;
@@ -512,37 +559,146 @@ mod tests {
         assert_eq!(paper.abstract_text.as_deref(), Some("A & B"));
         assert_eq!(paper.year, Some(2024));
         assert_eq!(refs, ["10.4567/ref"]);
+        assert!(paper.tags.is_empty());
         assert!(doi_id("https://www.example.test/10.1234/Example").is_err());
     }
 
     #[test]
-    fn provider_retry_after_short_circuits_followup_request() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+    fn crossref_titles_drop_jats_markup() {
+        let json = br#"{"message":{"DOI":"10.1234/t","title":["<i>In vivo</i> imaging of H<sub>2</sub>O &amp; <jats:italic>E. coli</jats:italic>"],"container-title":["<b>Nature</b>"]}}"#;
+        let (paper, _) = decode_doi(json, "10.1234/t").expect("Crossref record");
+        assert_eq!(paper.title, "In vivo imaging of H2O & E. coli");
+        assert_eq!(paper.venue.as_deref(), Some("Nature"));
+    }
+
+    #[test]
+    fn crossref_alias_keeps_the_canonical_doi_and_records_the_request() {
+        let json = br#"{"message":{"DOI":"10.9999/Canonical","title":["Moved"]}}"#;
+        let (paper, _) = decode_doi(json, "10.1234/alias").expect("alias resolved");
+        assert_eq!(paper.doi.as_deref(), Some("10.9999/canonical"));
+        assert_eq!(paper.cite_key.as_str(), "doi-10-9999-canonical");
+        assert_eq!(paper.tags, ["doi-alias:10.1234/alias"]);
+        let broken = br#"{"message":{"DOI":"not a doi","title":["X"]}}"#;
+        assert!(decode_doi(broken, "10.1234/alias").is_err());
+    }
+
+    fn fixture() -> (TcpListener, Url) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
         let url = Url::parse(&format!(
             "http://{}/fixture",
             listener.local_addr().expect("address")
         ))
         .expect("url");
+        (listener, url)
+    }
+
+    fn accept(listener: &TcpListener) -> TcpStream {
+        let (mut socket, _) = listener.accept().expect("request");
+        let mut bytes = [0; 4096];
+        let _ = socket.read(&mut bytes).expect("headers");
+        socket
+    }
+
+    fn gate(next: &Mutex<Option<Instant>>) -> Gate<'_> {
+        Gate {
+            next,
+            delay: Duration::from_millis(10),
+            host: "127.0.0.1",
+        }
+    }
+
+    #[test]
+    fn provider_retry_after_short_circuits_followup_request() {
+        let (listener, url) = fixture();
         let mock = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().expect("request");
-            let mut bytes = [0; 4096];
-            let _ = socket.read(&mut bytes).expect("headers");
-            socket.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").expect("rate limit");
+            accept(&listener).write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").expect("rate limit");
         });
-        let gate = Mutex::new(None);
-        let request_fixture = || {
-            request(
-                url.clone(),
-                &gate,
-                Duration::from_millis(250),
-                "127.0.0.1",
-                metadata,
-            )
+        let next = Mutex::new(None);
+        let gate = Gate {
+            delay: Duration::from_millis(250),
+            ..gate(&next)
         };
-        let first = request_fixture().expect_err("429");
-        assert!(first.message.contains("30 seconds"));
+        let first = send(url.clone(), gate, READ_TIMEOUT).expect_err("429");
+        assert!(first.to_string().contains("30 seconds"));
         mock.join().expect("mock fixture");
-        let second = request_fixture().expect_err("backoff");
-        assert!(second.message.contains("Provider rate limit"));
+        let second = send(url, gate, READ_TIMEOUT).expect_err("backoff");
+        assert!(second.to_string().contains("Provider rate limit"));
+    }
+
+    #[test]
+    fn slow_pdf_body_does_not_block_metadata_requests() {
+        let (pdf_listener, pdf_url) = fixture();
+        let (meta_listener, meta_url) = fixture();
+        let (headers_sent, headers_seen) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let pdf_server = std::thread::spawn(move || {
+            let mut socket = accept(&pdf_listener);
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\n%PDF-",
+                )
+                .expect("headers");
+            socket.flush().expect("flush");
+            headers_sent.send(()).expect("signal");
+            released.recv().expect("release");
+            socket.write_all(b"1.4 end").expect("body");
+        });
+        let meta_server = std::thread::spawn(move || {
+            accept(&meta_listener)
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .expect("metadata");
+        });
+        static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
+        let download = std::thread::spawn(move || {
+            save_pdf(send(pdf_url, gate(&NEXT), READ_TIMEOUT)?)
+                .map(|file| std::fs::read(file.path()).expect("saved PDF"))
+        });
+        headers_seen
+            .recv_timeout(Duration::from_secs(10))
+            .expect("PDF headers");
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(send(meta_url, gate(&NEXT), READ_TIMEOUT).and_then(metadata));
+        });
+        let body = finished
+            .recv_timeout(Duration::from_secs(10))
+            .expect("metadata request must not wait for the PDF body")
+            .expect("metadata");
+        assert_eq!(body, b"ok");
+        release.send(()).expect("release PDF body");
+        assert_eq!(
+            download.join().expect("download thread").expect("PDF"),
+            b"%PDF-1.4 end"
+        );
+        pdf_server.join().expect("PDF fixture");
+        meta_server.join().expect("metadata fixture");
+    }
+
+    #[test]
+    fn body_reads_have_no_total_deadline() {
+        let (listener, url) = fixture();
+        let server = std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\nConnection: close\r\n\r\n%PDF-",
+                )
+                .expect("headers");
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_millis(60));
+                socket.write_all(b"x").expect("drip");
+                socket.flush().expect("flush");
+            }
+        });
+        let next = Mutex::new(None);
+        let started = Instant::now();
+        let file = save_pdf(send(url, gate(&next), Duration::from_millis(400)).expect("headers"))
+            .expect("slow but live body");
+        assert!(started.elapsed() > Duration::from_millis(400));
+        assert_eq!(
+            std::fs::read(file.path()).expect("saved"),
+            b"%PDF-xxxxxxxxxx"
+        );
+        server.join().expect("fixture");
     }
 }

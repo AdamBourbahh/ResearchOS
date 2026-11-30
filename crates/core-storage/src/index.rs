@@ -786,6 +786,17 @@ fn write_bib(tx: &Connection, b: &BibRow) -> Result<()> {
     for p in &b.papers {
         let key = p.cite_key.as_str();
         keep.insert(key);
+        let json = serde_json::to_string(p)?;
+        // Unchanged entries are skipped entirely: an FTS row update re-tokenises the
+        // document, and saving one entry of a large .bib must stay cheap.
+        let unchanged = tx
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM papers WHERE cite_key = ?1 AND bib_path = ?2 AND json = ?3)",
+            )?
+            .query_row(params![key, b.rel, json], |r| r.get::<_, bool>(0))?;
+        if unchanged {
+            continue;
+        }
         tx.prepare_cached(
             "INSERT INTO papers(cite_key, title, year, venue, doi, arxiv_id, pdf_path, bib_path, json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
@@ -802,13 +813,14 @@ fn write_bib(tx: &Connection, b: &BibRow) -> Result<()> {
             p.arxiv_id,
             p.pdf_path,
             b.rel,
-            serde_json::to_string(p)?
+            json
         ])?;
+        // Metadata only: PDF full text is a separate document owned by the PDF indexer.
         tx.prepare_cached(
             "INSERT INTO search_docs(kind, ref_id, title, body) VALUES ('paper', ?1, ?2, ?3)
              ON CONFLICT(kind, ref_id) DO UPDATE SET title = excluded.title, body = excluded.body",
         )?
-        .execute(params![key, p.title, paper_search_body(tx, p)?])?;
+        .execute(params![key, p.title, paper_body(p)])?;
     }
     for key in old.iter().filter(|k| !keep.contains(k.as_str())) {
         let deleted = tx
@@ -820,18 +832,6 @@ fn write_bib(tx: &Connection, b: &BibRow) -> Result<()> {
         }
     }
     Ok(())
-}
-
-pub(crate) fn paper_search_body(conn: &Connection, paper: &Paper) -> Result<String> {
-    let mut body = paper_body(paper);
-    let mut rows =
-        conn.prepare_cached("SELECT body FROM pdf_pages WHERE cite_key=?1 ORDER BY page")?;
-    let mut rows = rows.query([paper.cite_key.as_str()])?;
-    while let Some(row) = rows.next()? {
-        body.push('\n');
-        body.push_str(&row.get::<_, String>(0)?);
-    }
-    Ok(body)
 }
 
 /// Remove an indexed file by relative path; returns its kind when a file row existed.

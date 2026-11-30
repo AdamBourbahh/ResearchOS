@@ -758,6 +758,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-literature"
+version = "0.1.0"
+dependencies = [
+ "core-domain",
+ "parking_lot 0.13.0",
+ "percent-encoding",
+ "quick-xml",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "core-parse"
 version = "0.1.0"
 dependencies = [
@@ -3770,18 +3786,15 @@ version = "0.1.0"
 dependencies = [
  "core-domain",
  "core-lab",
+ "core-literature",
  "core-storage",
  "parking_lot 0.13.0",
- "percent-encoding",
- "quick-xml",
- "reqwest",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
- "url",
 ]
 
 [[package]]

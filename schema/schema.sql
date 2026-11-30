@@ -1,4 +1,4 @@
--- ResearchOS SQLite cache, schema v4.
+-- ResearchOS SQLite cache, schema v5.
 --
 -- This database is a REBUILDABLE CACHE. Plain files in the workspace are the source of
 -- truth (Markdown+YAML, .bib, JSON/CSV/JSONL, .researchos/*.jsonl logs). If
@@ -11,7 +11,7 @@
 
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;
 
 CREATE TABLE meta (
   key   TEXT PRIMARY KEY,
@@ -87,15 +87,27 @@ CREATE INDEX papers_bib ON papers(bib_path);
 CREATE INDEX papers_doi ON papers(doi) WHERE doi IS NOT NULL;
 CREATE INDEX papers_arxiv ON papers(arxiv_id) WHERE arxiv_id IS NOT NULL;
 
+-- One row per paper PDF, keyed by its file stamp (path, size, mtime_ns). 'attempting' is
+-- written before text extraction starts: finding it for the same stamp at the next scan
+-- means extraction crashed the process, so the file is marked 'failed' and never retried.
+-- pages = page count (NULL when the PDF could not be parsed).
 CREATE TABLE pdf_index (
   cite_key    TEXT PRIMARY KEY REFERENCES papers(cite_key) ON DELETE CASCADE,
   path        TEXT NOT NULL,
   size        INTEGER NOT NULL,
   mtime_ns    TEXT NOT NULL,
   fingerprint TEXT NOT NULL,
-  status      TEXT NOT NULL CHECK (status IN ('indexed','noText','failed')),
-  message     TEXT
+  status      TEXT NOT NULL CHECK (status IN ('attempting','indexed','noText','failed')),
+  message     TEXT,
+  pages       INTEGER CHECK (pages IS NULL OR pages >= 0)
 ) WITHOUT ROWID;
+
+-- PDF full text is its own search document (kind 'paper', ref_id '<cite_key>#pdf', empty
+-- title), maintained only by the PDF indexer so .bib edits never rewrite it. It goes away
+-- with its pdf_index row (including FK cascades from papers).
+CREATE TRIGGER pdf_index_ad AFTER DELETE ON pdf_index BEGIN
+  DELETE FROM search_docs WHERE kind = 'paper' AND ref_id = old.cite_key || '#pdf';
+END;
 
 CREATE TABLE pdf_pages (
   cite_key TEXT NOT NULL REFERENCES pdf_index(cite_key) ON DELETE CASCADE,

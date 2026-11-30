@@ -49,7 +49,7 @@ pwsh scripts/e2e/run.ps1                          # real-app E2E over CDP (edito
   `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9333"` and attach over CDP.
 
 ## Crate boundaries
-`core-domain <- core-parse <- core-storage <- {core-lab, core-agents, core-learning} <- src-tauri`
+`core-domain <- core-parse <- core-storage <- {core-lab, core-agents, core-learning} <- src-tauri`; `core-domain <- core-literature` (arXiv/Crossref HTTP) `<- src-tauri`
 - `core-domain`: types + invariants only (serde, thiserror, ts-rs). No I/O.
 - No `tauri` dependency below `src-tauri`. Commands are thin wrappers returning `Result<T, IpcError>`.
 

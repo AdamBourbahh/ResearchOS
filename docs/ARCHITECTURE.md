@@ -31,7 +31,7 @@ docs/ipc-binary.md     binary series protocol
 
 ## Dependency direction (no cycles, enforced by Cargo)
 ```
-core-domain  <-  core-parse  <-  core-storage  <-  core-lab, core-agents, core-learning  <-  src-tauri
+core-domain  <-  core-parse  <-  core-storage  <-  core-lab, core-agents, core-learning  <-  src-tauri;  core-domain  <-  core-literature (arXiv/Crossref HTTP)  <-  src-tauri
 ```
 - `core-domain`: serde, thiserror, ts-rs only. No I/O.
 - Nothing below `src-tauri` depends on `tauri`. Libraries expose sync APIs for CPU work and

@@ -1,12 +1,16 @@
 //! Workspace-scoped literature files, viewer handles, and reconciliation.
+mod bibfile;
 mod citation;
 mod pdf;
 mod sota;
+#[cfg(test)]
+mod tests;
 
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File},
     io::{Read, Write},
+    panic::AssertUnwindSafe,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -21,7 +25,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
-use crate::{Index, Result, StorageError, index::paper_search_body};
+use crate::{Index, Result, StorageError};
 
 const MAX_BIB_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_JSON_BYTES: u64 = 16 * 1024 * 1024;
@@ -37,12 +41,22 @@ pub struct Literature {
     handles: Mutex<HashMap<String, pdf::OpenPdf>>,
     matrices: Mutex<HashMap<String, sota::MatrixSnapshot>>,
     wake: SyncSender<()>,
+    /// PDF text extractor; always `pdf::extract_text` outside unit tests.
+    extract: pdf::Extractor,
 }
 
 impl Literature {
     pub fn start(
         index: Arc<Index>,
         emit: impl Fn(IndexEvent) + Send + 'static,
+    ) -> Result<Arc<Self>> {
+        Self::launch(index, emit, pdf::extract_text)
+    }
+
+    fn launch(
+        index: Arc<Index>,
+        emit: impl Fn(IndexEvent) + Send + 'static,
+        extract: pdf::Extractor,
     ) -> Result<Arc<Self>> {
         let (wake, receiver) = mpsc::sync_channel(1);
         let root = index.root.canonicalize()?;
@@ -55,6 +69,7 @@ impl Literature {
             cancelled: AtomicBool::new(false),
             handles: Mutex::default(),
             matrices: Mutex::default(),
+            extract,
         });
         let weak = Arc::downgrade(&lit);
         std::thread::Builder::new()
@@ -73,20 +88,34 @@ impl Literature {
                             emit(event);
                         }
                     };
-                    for result in [
-                        lit.reconcile_sota(&emit),
-                        lit.reconcile_citations(&emit),
-                        lit.reconcile_pdfs(&emit),
-                    ] {
-                        if let Err(err) = result {
-                            emit(IndexEvent::Error {
-                                message: err.to_string(),
-                            });
-                        }
+                    // A bug in one pass must not end this thread: later scans would be
+                    // dropped silently for the rest of the session.
+                    let pass = std::panic::catch_unwind(AssertUnwindSafe(|| lit.reconcile(&emit)));
+                    if let Err(panic) = pass {
+                        emit(IndexEvent::Error {
+                            message: format!(
+                                "Literature indexing stopped unexpectedly: {}",
+                                panic_message(panic.as_ref())
+                            ),
+                        });
                     }
                 }
             })?;
         Ok(lit)
+    }
+
+    fn reconcile(&self, emit: &dyn Fn(IndexEvent)) {
+        for result in [
+            self.reconcile_sota(emit),
+            self.reconcile_citations(emit),
+            self.reconcile_pdfs(emit),
+        ] {
+            if let Err(err) = result {
+                emit(IndexEvent::Error {
+                    message: err.to_string(),
+                });
+            }
+        }
     }
 
     pub fn finish_initial_scan(&self) {
@@ -151,17 +180,24 @@ impl Literature {
                     total: 0,
                 });
             };
+            // A paper matches through its metadata document or its PDF text document
+            // ('<key>#pdf'); each paper is listed once, ranked by its best document.
+            const HITS: &str = "WITH hits AS MATERIALIZED (
+                    SELECT CASE WHEN d.ref_id GLOB '*#pdf'
+                                THEN substr(d.ref_id, 1, length(d.ref_id) - 4) ELSE d.ref_id END AS key,
+                           bm25(search_fts, 10.0, 1.0) AS score
+                    FROM search_fts JOIN search_docs d ON d.id = search_fts.rowid
+                    WHERE search_fts MATCH ?1 AND d.kind = 'paper'),
+                best AS (SELECT key, min(score) AS score FROM hits GROUP BY key)";
             let total = reader
-                .prepare_cached(
-                    "SELECT count(*) FROM search_fts JOIN search_docs d ON d.id=search_fts.rowid
-                 WHERE search_fts MATCH ?1 AND d.kind='paper'",
-                )?
+                .prepare_cached(&format!(
+                    "{HITS} SELECT count(*) FROM best JOIN papers p ON p.cite_key = best.key"
+                ))?
                 .query_row([&query], |row| row.get(0))?;
-            let mut statement = reader.prepare_cached(
-                "SELECT p.json FROM search_fts JOIN search_docs d ON d.id=search_fts.rowid
-                 JOIN papers p ON p.cite_key=d.ref_id WHERE search_fts MATCH ?1 AND d.kind='paper'
-                 ORDER BY bm25(search_fts,10.0,1.0), p.title COLLATE NOCASE, p.cite_key LIMIT ?2 OFFSET ?3",
-            )?;
+            let mut statement = reader.prepare_cached(&format!(
+                "{HITS} SELECT p.json FROM best JOIN papers p ON p.cite_key = best.key
+                 ORDER BY best.score, p.title COLLATE NOCASE, p.cite_key LIMIT ?2 OFFSET ?3"
+            ))?;
             let items = statement
                 .query_map(rusqlite::params![query, limit, offset], |row| {
                     row.get::<_, String>(0)
@@ -201,11 +237,13 @@ impl Literature {
         let existing = self.papers()?;
         let mut seen = Vec::new();
         for paper in &parsed.entries {
-            if let Some(prior) = existing
-                .iter()
-                .chain(&seen)
-                .find(|prior| same_paper(prior, paper) || prior.cite_key == paper.cite_key)
-            {
+            if let Some(prior) = existing.iter().chain(&seen).find(|prior| {
+                same_paper(prior, paper)
+                    || prior
+                        .cite_key
+                        .as_str()
+                        .eq_ignore_ascii_case(paper.cite_key.as_str())
+            }) {
                 return Err(StorageError::Conflict(format!(
                     "{} matches existing key {}",
                     paper.cite_key, prior.cite_key
@@ -214,8 +252,22 @@ impl Literature {
             seen.push(paper.clone());
         }
         let folder = self.folder("library")?;
-        let path = folder.join(format!("import-{}.bib", Uuid::new_v4()));
-        install_new(&path, &bytes)?;
+        let name = format!("import-{}.bib", Uuid::new_v4());
+        let picked_dir = std::path::absolute(picked)?
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| invalid("Expected a bibliography file"))?;
+        let rebased = bibfile::rebase_file_links(
+            text.trim_start_matches('\u{feff}'),
+            &picked_dir,
+            &self.root,
+            &format!("library/{name}"),
+        )?;
+        let path = folder.join(name);
+        match rebased {
+            Some(text) => install_new(&path, text.as_bytes())?,
+            None => install_new(&path, &bytes)?,
+        }
         self.index.apply(std::slice::from_ref(&path), true)?;
         self.request_scan();
         Ok(PaperImportResult {
@@ -311,17 +363,6 @@ impl Literature {
         }
         Ok(path)
     }
-
-    fn refresh_paper_search(connection: &Connection, key: &CiteKey) -> Result<()> {
-        let paper = paper_from(connection, key)?;
-        connection
-            .prepare_cached("UPDATE search_docs SET body=?1 WHERE kind='paper' AND ref_id=?2")?
-            .execute(rusqlite::params![
-                paper_search_body(connection, &paper)?,
-                key.as_str()
-            ])?;
-        Ok(())
-    }
 }
 
 fn paper_from(connection: &Connection, key: &CiteKey) -> Result<Paper> {
@@ -332,6 +373,15 @@ fn paper_from(connection: &Connection, key: &CiteKey) -> Result<Paper> {
     Ok(serde_json::from_str(&json.ok_or_else(|| {
         StorageError::NotFound(format!("Paper @{key}"))
     })?)?)
+}
+
+/// Text of a caught panic payload.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("unknown panic")
 }
 
 fn invalid(err: impl std::fmt::Display) -> StorageError {
@@ -390,12 +440,36 @@ fn install_new(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 fn save_json<T: Serialize>(path: &Path, value: &T, expected: &str) -> Result<String> {
+    save_json_checked(path, value, expected, || {})
+}
+
+/// File identity used to detect a write racing a save: `(size, mtime)`, `None` if missing.
+fn file_stamp(path: &Path) -> Result<Option<(u64, std::time::SystemTime)>> {
+    match fs::metadata(path) {
+        Ok(meta) => Ok(Some((meta.len(), meta.modified()?))),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Compare-and-swap save of a JSON sidecar. The content revision is checked, then the file
+/// stamp is re-checked immediately before the atomic rename (`before_persist` runs in that
+/// window; it is a no-op outside tests). Residual risk: an external write landing between
+/// the final stamp check and the rename, or one that keeps both size and mtime unchanged,
+/// is overwritten; there is no cross-process lock for workspace files.
+fn save_json_checked<T: Serialize>(
+    path: &Path,
+    value: &T,
+    expected: &str,
+    before_persist: impl FnOnce(),
+) -> Result<String> {
     let mut bytes = serde_json::to_vec_pretty(value)?;
     bytes.push(b'\n');
     if bytes.len() as u64 > MAX_JSON_BYTES {
         return Err(invalid("Saved data exceeds size limit"));
     }
     let temp = stage(path, &bytes)?;
+    let stamp = file_stamp(path)?;
     let current = match read_bounded(path, MAX_JSON_BYTES) {
         Ok(bytes) => revision(&bytes),
         Err(StorageError::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -403,10 +477,14 @@ fn save_json<T: Serialize>(path: &Path, value: &T, expected: &str) -> Result<Str
         }
         Err(err) => return Err(err),
     };
+    let changed =
+        || StorageError::Conflict("The file changed on disk. Reload and try again.".into());
     if current != expected {
-        return Err(StorageError::Conflict(
-            "The file changed on disk. Reload and try again.".into(),
-        ));
+        return Err(changed());
+    }
+    before_persist();
+    if file_stamp(path)? != stamp {
+        return Err(changed());
     }
     if current == MISSING_REVISION {
         temp.persist_noclobber(path).map_err(|err| err.error)?;
@@ -532,46 +610,158 @@ fn managed_bib(paper: &Paper) -> String {
     out
 }
 
-fn bib_value(mut value: &str) -> String {
-    fn literal(out: &mut String, value: &str) {
-        for c in value.chars() {
-            match c {
-                '{' => out.push_str("\\{"),
-                '}' => out.push_str("\\}"),
-                '\\' => out.push_str("\\textbackslash{}"),
-                '~' => out.push_str("\\textasciitilde{}"),
-                c if c.is_control() => out.push(' '),
-                c => out.push(c),
-            }
-        }
+/// TeX control words passed through unchanged (accents, specials and common markup).
+const TEX_WORDS: &[&str] = &[
+    "u",
+    "v",
+    "H",
+    "r",
+    "c",
+    "k",
+    "d",
+    "b",
+    "t",
+    "ss",
+    "o",
+    "O",
+    "ae",
+    "AE",
+    "oe",
+    "OE",
+    "aa",
+    "AA",
+    "l",
+    "L",
+    "i",
+    "j",
+    "textendash",
+    "textemdash",
+    "textbackslash",
+    "textasciitilde",
+    "LaTeX",
+    "TeX",
+    "textquoteleft",
+    "textquoteright",
+    "textquotedblleft",
+    "textquotedblright",
+    "emph",
+    "textit",
+    "textbf",
+    "textsc",
+    "texttt",
+    "textrm",
+    "textsf",
+    "textsuperscript",
+    "textsubscript",
+    "mathrm",
+    "mathbf",
+    "mathit",
+    "mathcal",
+    "mathbb",
+    "ensuremath",
+    "url",
+    "it",
+    "bf",
+    "sc",
+    "rm",
+    "em",
+    "tt",
+];
+
+/// Length in bytes of the TeX escape or command starting with the backslash at `text[0]`,
+/// or `None` when that backslash is a literal character (`C:\path`).
+fn tex_token(text: &str) -> Option<usize> {
+    let rest = text.strip_prefix('\\')?;
+    let next = rest.chars().next()?;
+    if "{}$&%#_\"'^`~=.".contains(next) {
+        return Some(1 + next.len_utf8());
     }
-    let mut out = String::with_capacity(value.len());
-    while let Some(begin) = value.find('$')
-        && let Some(end) = value[begin + 1..].find('$').map(|end| begin + 1 + end)
+    let word = rest
+        .find(|c: char| !c.is_ascii_alphabetic())
+        .map_or(rest, |end| &rest[..end]);
+    TEX_WORDS.contains(&word).then_some(1 + word.len())
+}
+
+/// Brace depth never negative and back to zero, ignoring braces inside TeX escapes.
+fn tex_balanced(text: &str) -> bool {
+    let mut depth = 0_i32;
+    let mut i = 0;
+    while let Some(c) = text[i..].chars().next() {
+        if c == '\\'
+            && let Some(len) = tex_token(&text[i..])
+        {
+            i += len;
+            continue;
+        }
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return false;
+        }
+        i += c.len_utf8();
+    }
+    depth == 0
+}
+
+/// Text outside `$...$`: TeX escapes and known commands pass through; a literal backslash
+/// or `~` is spelled out; braces pass only when `braces` (the value balances).
+fn bib_text(out: &mut String, text: &str, braces: bool) {
+    let mut i = 0;
+    while let Some(c) = text[i..].chars().next() {
+        if c == '\\'
+            && let Some(len) = tex_token(&text[i..])
+        {
+            out.push_str(&text[i..i + len]);
+            i += len;
+            continue;
+        }
+        match c {
+            '{' | '}' if braces => out.push(c),
+            '{' => out.push_str("\\{"),
+            '}' => out.push_str("\\}"),
+            '\\' => out.push_str("\\textbackslash{}"),
+            '~' => out.push_str("\\textasciitilde{}"),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+        i += c.len_utf8();
+    }
+}
+
+/// `$...$` spans of `value` as byte ranges (inclusive of the dollars).
+fn math_spans(value: &str) -> Vec<std::ops::Range<usize>> {
+    let mut spans = Vec::new();
+    let mut from = 0;
+    while let Some(begin) = value[from..].find('$').map(|i| from + i)
+        && let Some(end) = value[begin + 1..].find('$').map(|i| begin + 1 + i)
     {
-        literal(&mut out, &value[..begin]);
-        let math = &value[begin..=end];
-        let mut depth = 0_i32;
-        let mut escaped = false;
-        let balanced = math.chars().all(|c| {
-            if std::mem::take(&mut escaped) {
-                return true;
-            }
-            match c {
-                '\\' => escaped = true,
-                '{' => depth += 1,
-                '}' => depth -= 1,
-                _ => {}
-            }
-            depth >= 0
-        }) && depth == 0;
-        if balanced {
+        spans.push(begin..end + 1);
+        from = end + 1;
+    }
+    spans
+}
+
+/// BibTeX field content for a provider value. Provider text is often TeX already (arXiv:
+/// `Schr\"odinger`, `{BERT}`, `$\alpha$`), so it passes through when its braces balance;
+/// only what would break the entry (unbalanced braces, stray backslashes) is escaped.
+fn bib_value(value: &str) -> String {
+    let spans = math_spans(value);
+    let braces = tex_balanced(value) && spans.iter().all(|s| tex_balanced(&value[s.clone()]));
+    let mut out = String::with_capacity(value.len());
+    let mut from = 0;
+    for span in spans {
+        bib_text(&mut out, &value[from..span.start], braces);
+        let math = &value[span.clone()];
+        if tex_balanced(math) {
             out.push_str(math);
         } else {
-            literal(&mut out, math);
+            bib_text(&mut out, math, false);
         }
-        value = &value[end + 1..];
+        from = span.end;
     }
-    literal(&mut out, value);
+    bib_text(&mut out, &value[from..], braces);
     out
 }

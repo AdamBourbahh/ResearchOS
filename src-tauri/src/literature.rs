@@ -1,5 +1,5 @@
-//! Literature commands and the native file-picker boundary.
-mod provider;
+//! Literature commands and the native file-picker boundary. Provider HTTP lives in
+//! `core-literature`; storage in `core_storage::literature`.
 
 use core_domain::*;
 use core_storage::literature::Literature;
@@ -36,7 +36,7 @@ fn attach_remote(lit: &Literature, key: &CiteKey, arxiv: &str) -> Cmd<()> {
     if lit.paper_detail(key)?.pdf_status != PdfStatus::Missing {
         return Ok(());
     }
-    let temp = provider::download_arxiv(arxiv)?;
+    let temp = core_literature::download_arxiv(arxiv)?;
     lit.import_pdf(temp.path(), Some(key))?;
     Ok(())
 }
@@ -69,10 +69,10 @@ pub async fn paper_import(
     let result = blocking(move || {
         let out = match source {
             PaperImport::Arxiv { value } => {
-                import_arxiv(&lit, provider::arxiv(&value)?, attach_remote)?
+                import_arxiv(&lit, core_literature::arxiv(&value)?, attach_remote)?
             }
             PaperImport::Doi { value } => {
-                let (paper, refs) = provider::doi(&value)?;
+                let (paper, refs) = core_literature::doi(&value)?;
                 lit.import_metadata(paper, refs)?
             }
             PaperImport::RetryPdf { key } => {
