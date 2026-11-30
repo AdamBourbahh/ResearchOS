@@ -9,6 +9,7 @@ use std::{
     io::Read,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, SystemTime},
 };
 
 const MMAP_THRESHOLD: u64 = 8 * 1024 * 1024;
@@ -72,6 +73,22 @@ fn check(cancel: &AtomicBool) -> Result<()> {
 /// Read CSV/TSV, JSONL/NDJSON or (with `parquet`) Parquet. `columns` projects the
 /// required columns at ingestion, including Parquet's physical column projection.
 pub fn ingest(path: &Path, columns: Option<&[&str]>, cancel: &AtomicBool) -> Result<Dataset> {
+    ingest_at(path, columns, cancel, SystemTime::now())
+}
+
+/// A file whose mtime is at least this old is considered finished by its writer.
+pub const QUIESCENCE: Duration = Duration::from_secs(2);
+
+/// `ingest` with an injectable clock. An unterminated final line is kept only when the
+/// file is quiescent (mtime at least [`QUIESCENCE`] before `now`) and the whole file,
+/// including that line, parses; otherwise it is dropped as a partial write that the
+/// next watcher event will pick up.
+pub fn ingest_at(
+    path: &Path,
+    columns: Option<&[&str]>,
+    cancel: &AtomicBool,
+    now: SystemTime,
+) -> Result<Dataset> {
     check(cancel)?;
     let ext = path
         .extension()
@@ -82,7 +99,13 @@ pub fn ingest(path: &Path, columns: Option<&[&str]>, cancel: &AtomicBool) -> Res
         return read_parquet(path, columns, cancel);
     }
     let mut f = File::open(path)?;
-    let size = f.metadata()?.len();
+    let meta = f.metadata()?;
+    let size = meta.len();
+    let quiescent = meta
+        .modified()
+        .ok()
+        .and_then(|m| now.duration_since(m).ok())
+        .is_some_and(|age| age >= QUIESCENCE);
     let parse = |bytes: &[u8]| match ext.as_str() {
         "csv" | "tsv" => csv(
             bytes,
@@ -103,12 +126,29 @@ pub fn ingest(path: &Path, columns: Option<&[&str]>, cancel: &AtomicBool) -> Res
             f.read_exact(part)?;
         }
         let map = map.make_read_only()?;
-        parse(complete_lines(&map))
+        parse_tail(&map, quiescent, parse)
     } else {
         let mut bytes = Vec::with_capacity(size as usize);
         f.take(size).read_to_end(&mut bytes)?;
-        parse(complete_lines(&bytes))
+        parse_tail(&bytes, quiescent, parse)
     }
+}
+
+fn parse_tail(
+    bytes: &[u8],
+    quiescent: bool,
+    parse: impl Fn(&[u8]) -> Result<Dataset>,
+) -> Result<Dataset> {
+    let complete = complete_lines(bytes);
+    let tail = &bytes[complete.len()..];
+    if quiescent && !tail.iter().all(u8::is_ascii_whitespace) {
+        match parse(bytes) {
+            Err(LabError::Cancelled) => return Err(LabError::Cancelled),
+            Err(_) => {}
+            ok => return ok,
+        }
+    }
+    parse(complete)
 }
 
 /// Bytes up to and including the last newline.

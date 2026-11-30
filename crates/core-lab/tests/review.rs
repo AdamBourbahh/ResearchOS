@@ -81,6 +81,40 @@ fn epoch_time_found_after_many_empty_rows() {
     assert_eq!(d.column("time").expect("time")[5001], 1.);
 }
 
+#[test]
+fn unterminated_last_line_kept_only_when_file_is_quiescent() {
+    use core_lab::{QUIESCENCE, ingest_at};
+    use std::time::SystemTime;
+    let dir = tempfile::tempdir().expect("temp");
+    let fresh = SystemTime::now();
+    let later = fresh + QUIESCENCE + std::time::Duration::from_secs(1);
+    let off = AtomicBool::new(false);
+    let csv = dir.path().join("a.csv");
+    fs::write(&csv, "step,loss\n0,4\n1,2").expect("write");
+    assert_eq!(ingest_at(&csv, None, &off, later).expect("done").rows, 2);
+    assert_eq!(ingest_at(&csv, None, &off, fresh).expect("live").rows, 1);
+    // Truncated mid-number but with the right field count: only safe once quiescent.
+    fs::write(&csv, "step,loss\n0,4\n1,2.").expect("write");
+    assert_eq!(ingest_at(&csv, None, &off, fresh).expect("live").rows, 1);
+    // Header-only file without newline.
+    fs::write(&csv, "step,loss").expect("write");
+    assert_eq!(ingest_at(&csv, None, &off, later).expect("hdr").rows, 0);
+    // A malformed tail is dropped even when quiescent.
+    fs::write(&csv, "step,loss\n0,4\n1").expect("write");
+    assert_eq!(
+        ingest_at(&csv, None, &off, later).expect("bad tail").rows,
+        1
+    );
+    let json = dir.path().join("a.jsonl");
+    fs::write(&json, "{\"step\":0,\"loss\":4}\n{\"step\":1,\"loss\":2}").expect("write");
+    assert_eq!(ingest_at(&json, None, &off, later).expect("done").rows, 2);
+    assert_eq!(ingest_at(&json, None, &off, fresh).expect("live").rows, 1);
+    fs::write(&json, "{\"step\":0,\"loss\":4}\n{\"step\":1,\"lo").expect("write");
+    assert_eq!(ingest_at(&json, None, &off, later).expect("bad").rows, 1);
+    fs::write(&json, "{\"step\":0,\"loss\":4}").expect("write");
+    assert_eq!(ingest_at(&json, None, &off, later).expect("single").rows, 1);
+}
+
 fn lab_with(root: &std::path::Path) -> (Lab, Arc<Index>) {
     let index = Arc::new(Index::open(root).expect("index"));
     (Lab::new(root, Arc::clone(&index)).expect("lab"), index)
