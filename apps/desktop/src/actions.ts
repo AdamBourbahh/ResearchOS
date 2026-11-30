@@ -53,6 +53,18 @@ export function runCommand(id: string): void {
     case "lab.runs":
       if (hasWorkspace) panes.showLab("runs");
       break;
+    case "literature.library":
+      if (hasWorkspace) panes.showLiterature({ type: "library" });
+      break;
+    case "literature.import":
+      if (hasWorkspace) panes.showLiterature({ type: "library", importing: true });
+      break;
+    case "literature.sota":
+      if (hasWorkspace) panes.showLiterature({ type: "sota" });
+      break;
+    case "literature.citations":
+      if (hasWorkspace) panes.showLiterature({ type: "citations" });
+      break;
     case "lab.hypotheses":
       if (hasWorkspace) panes.showLab("hypotheses");
       break;

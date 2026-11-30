@@ -102,6 +102,12 @@ export default function NoteEditor({ leafId, content }: Props) {
       search({ top: true }),
       keymap.of([
         { key: "Mod-s", preventDefault: true, run: () => (void session.save(), true) },
+        { key: "Mod-Enter", run: (view) => {
+          const token = linkAt(parsedLinks(view.state), view.state.selection.main.head);
+          if (!token) return false;
+          void followLink(token);
+          return true;
+        } },
         ...closeBracketsKeymap,
         ...withoutGlobal(defaultKeymap),
         ...historyKeymap,
@@ -110,7 +116,8 @@ export default function NoteEditor({ leafId, content }: Props) {
       EditorView.domEventHandlers({
         mousedown(e, view) {
           if (e.button !== 0 || !(e.ctrlKey || e.metaKey)) return false;
-          const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+          const mark = e.target instanceof Element ? e.target.closest(".cm-wikilink, .cm-transclude, .cm-cite") : null;
+          const pos = mark ? view.posAtDOM(mark) : view.posAtCoords({ x: e.clientX, y: e.clientY });
           const tok = pos === null ? null : linkAt(parsedLinks(view.state), pos);
           if (!tok) return false;
           e.preventDefault();

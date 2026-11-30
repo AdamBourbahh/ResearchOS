@@ -48,6 +48,8 @@ fn special(name: &str) -> Option<&'static str> {
         "j" => "j",
         "textendash" => "–",
         "textemdash" => "—",
+        "textbackslash" => "\\",
+        "textasciitilde" => "~",
         "LaTeX" => "LaTeX",
         "TeX" => "TeX",
         "textquoteleft" => "‘",

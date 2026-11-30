@@ -13,6 +13,7 @@ import { BacklinksIcon, CloseIcon, FitIcon } from "./Icons";
 const NoteEditor = lazy(() => import("./NoteEditor"));
 const GraphPane = lazy(() => import("./GraphPane"));
 const LabPane = lazy(() => import("./lab/LabPane"));
+const LiteraturePane = lazy(() => import("./literature/LiteraturePane"));
 
 export function PaneTree() {
   const root = usePanes((s) => s.root);
@@ -58,7 +59,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
   const close = usePanes((s) => s.close);
 
   const title =
-    content?.kind === "lab" ? "Lab" : content?.kind === "graph"
+    content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
       ? content.scope.type === "global"
         ? "Graph"
         : `Graph · ${graphNote?.title ?? content.scope.note}`
@@ -66,7 +67,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
 
   return (
     <section
-      aria-label={content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
+      aria-label={content?.kind === "literature" ? "Pane: literature" : content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
       data-focused={focused}
       onMouseDownCapture={() => focus(leaf.id)}
       onFocusCapture={() => focus(leaf.id)}
@@ -112,7 +113,9 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-hidden">
-        {content?.kind === "lab" ? (
+        {content?.kind === "literature" ? (
+          <Suspense fallback={<Loading />}><LiteraturePane view={content.view} /></Suspense>
+        ) : content?.kind === "lab" ? (
           <Suspense fallback={<Loading />}><LabPane tab={content.tab} selected={content.selected} /></Suspense>
         ) : content?.kind === "graph" ? (
           <Suspense fallback={<Loading />}>

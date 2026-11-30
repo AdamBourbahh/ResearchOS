@@ -38,7 +38,7 @@ export function scanLinks(text: string): LinkToken[] {
       out.push({ kind: m[1] ? "transclusion" : "wikilink", from, to, inner: m[2], target: m[2] });
     } else {
       const inner = "@" + (m[3] ?? "");
-      const key = /^@?([\w:.\-/]+)/.exec(inner)?.[1] ?? "";
+      const key = /^@?([\w:.+\-]+)/.exec(inner)?.[1] ?? "";
       out.push({ kind: "citation", from, to, inner, target: key });
     }
   }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-paper-pdf-find"
+description = "Enables the paper_pdf_find command without any pre-configured scope."
+commands.allow = ["paper_pdf_find"]
+
+[[permission]]
+identifier = "deny-paper-pdf-find"
+description = "Denies the paper_pdf_find command without any pre-configured scope."
+commands.deny = ["paper_pdf_find"]

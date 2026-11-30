@@ -466,7 +466,7 @@ fn find(parent: &mut [u32], mut x: u32) -> u32 {
 
 /// Lay out every connected component separately, then pack them compactly: the largest at
 /// the origin, the others on a spiral just outside the already placed ones.
-fn layout(ids: &[&str], edges: &[(u32, u32)]) -> Vec<[f32; 2]> {
+pub(crate) fn layout(ids: &[&str], edges: &[(u32, u32)]) -> Vec<[f32; 2]> {
     let n = ids.len();
     let mut parent: Vec<u32> = (0..n as u32).collect();
     for &(a, b) in edges {

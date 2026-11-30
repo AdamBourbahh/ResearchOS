@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-paper-relation-edit"
+description = "Enables the paper_relation_edit command without any pre-configured scope."
+commands.allow = ["paper_relation_edit"]
+
+[[permission]]
+identifier = "deny-paper-relation-edit"
+description = "Denies the paper_relation_edit command without any pre-configured scope."
+commands.deny = ["paper_relation_edit"]

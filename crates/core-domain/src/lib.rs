@@ -11,6 +11,7 @@ pub mod hypothesis;
 pub mod ids;
 pub mod lab;
 pub mod links;
+pub mod literature;
 pub mod paper;
 pub mod refs;
 pub mod search;
@@ -27,6 +28,7 @@ pub use links::{
     Backlink, CompletionItem, CompletionKind, CompletionQuery, GraphData, GraphEdge, GraphNode,
     GraphNodeKind, GraphScope, LinkKind, NoteCreate, NoteSaved, NoteWrite, UnlinkedMention,
 };
+pub use literature::*;
 pub use paper::{Author, Highlight, Paper, Rect};
 pub use refs::EntityRef;
 pub use search::{
@@ -43,4 +45,4 @@ pub type UnixMillis = i64;
 
 /// Version of the SQLite cache schema in `schema/schema.sql` (`PRAGMA user_version`).
 /// A mismatch on open means: drop the cache and rebuild from files.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;

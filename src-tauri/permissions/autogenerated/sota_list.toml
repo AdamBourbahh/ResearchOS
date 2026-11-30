@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sota-list"
+description = "Enables the sota_list command without any pre-configured scope."
+commands.allow = ["sota_list"]
+
+[[permission]]
+identifier = "deny-sota-list"
+description = "Denies the sota_list command without any pre-configured scope."
+commands.deny = ["sota_list"]

@@ -1,4 +1,4 @@
--- ResearchOS SQLite cache, schema v3.
+-- ResearchOS SQLite cache, schema v4.
 --
 -- This database is a REBUILDABLE CACHE. Plain files in the workspace are the source of
 -- truth (Markdown+YAML, .bib, JSON/CSV/JSONL, .researchos/*.jsonl logs). If
@@ -11,7 +11,7 @@
 
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 
 CREATE TABLE meta (
   key   TEXT PRIMARY KEY,
@@ -87,6 +87,23 @@ CREATE INDEX papers_bib ON papers(bib_path);
 CREATE INDEX papers_doi ON papers(doi) WHERE doi IS NOT NULL;
 CREATE INDEX papers_arxiv ON papers(arxiv_id) WHERE arxiv_id IS NOT NULL;
 
+CREATE TABLE pdf_index (
+  cite_key    TEXT PRIMARY KEY REFERENCES papers(cite_key) ON DELETE CASCADE,
+  path        TEXT NOT NULL,
+  size        INTEGER NOT NULL,
+  mtime_ns    TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  status      TEXT NOT NULL CHECK (status IN ('indexed','noText','failed')),
+  message     TEXT
+) WITHOUT ROWID;
+
+CREATE TABLE pdf_pages (
+  cite_key TEXT NOT NULL REFERENCES pdf_index(cite_key) ON DELETE CASCADE,
+  page     INTEGER NOT NULL CHECK (page >= 1),
+  body     TEXT NOT NULL,
+  PRIMARY KEY (cite_key, page)
+) WITHOUT ROWID;
+
 CREATE TABLE highlights (
   id       TEXT PRIMARY KEY,
   cite_key TEXT NOT NULL REFERENCES papers(cite_key) ON DELETE CASCADE,
@@ -105,6 +122,7 @@ CREATE TABLE paper_edges (
 
 CREATE TABLE sota_matrices (
   name       TEXT PRIMARY KEY,
+  title      TEXT NOT NULL,
   path       TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
   n_rows     INTEGER NOT NULL,
   n_cols     INTEGER NOT NULL,

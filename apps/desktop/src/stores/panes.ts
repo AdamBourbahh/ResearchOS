@@ -3,7 +3,7 @@ import type { GraphScope } from "../bindings/GraphScope";
 import type { NoteContent } from "../bindings/NoteContent";
 import { noteRead } from "../ipc/notes";
 import {
-  closePane, focusNext, focusPane, initialPaneState, openGraph, openLab, openNoteBeside, openNoteInFocused, setGraphScope,
+  closePane, focusNext, focusPane, initialPaneState, openGraph, openLab, openLiterature, openNoteBeside, openNoteInFocused, setGraphScope, type LiteratureView,
   splitFocused, type PaneState, type SplitDir,
 } from "../lib/paneTree";
 import { reportError } from "./toast";
@@ -37,6 +37,7 @@ interface PanesState extends PaneState {
   clearReveal: (nonce: number) => void;
   showGraph: (scope: GraphScope) => void;
   showLab: (tab: "runs" | "hypotheses", selected?: string) => void;
+  showLiterature: (view: LiteratureView) => void;
   setGraphScope: (leafId: string, scope: GraphScope) => void;
   reset: () => void;
 }
@@ -82,6 +83,7 @@ export const usePanes = create<PanesState>((set, get) => ({
   clearReveal: (nonce) => set((s) => (s.reveal?.nonce === nonce ? { reveal: null } : s)),
   showGraph: (scope) => set((s) => openGraph(s, scope)),
   showLab: (tab, selected) => set((s) => openLab(s,tab,selected)),
+  showLiterature: (view) => set((s) => openLiterature(s, view)),
   setGraphScope: (leafId, scope) => set((s) => setGraphScope(s, leafId, scope)),
   reset: () => set({ ...initialPaneState(), contents: {}, failed: {}, reveal: null }),
 }));

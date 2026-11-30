@@ -39,9 +39,16 @@ pub struct Active {
     pub workspace: Workspace,
     pub index: Arc<Index>,
     pub lab: Arc<core_lab::Lab>,
+    pub literature: Arc<core_storage::literature::Literature>,
     pub scanning: Arc<AtomicBool>,
     _watcher: WorkspaceWatcher,
     _lab_watcher: core_lab::LabWatcher,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.literature.close();
+    }
 }
 
 impl std::fmt::Debug for Active {
@@ -69,12 +76,33 @@ impl Active {
         let lab_watcher = core_lab::LabWatcher::start(Arc::clone(&lab), move |e| lab_sink.emit(e))?;
 
         let watch_sink = sink.clone();
-        let watcher =
-            WorkspaceWatcher::start(&root, Arc::clone(&index), move |e| watch_sink.emit(e))?;
+        let lit_sink = sink.clone();
+        let literature =
+            core_storage::literature::Literature::start(Arc::clone(&index), move |e| {
+                lit_sink.emit(e)
+            })?;
+        let watcher_lit = Arc::clone(&literature);
+        let watcher = WorkspaceWatcher::start(&root, Arc::clone(&index), move |e| {
+            if let IndexEvent::Changed { paths, .. } = &e
+                && paths.iter().any(|path| {
+                    let lower = path.to_ascii_lowercase();
+                    matches!(lower.as_str(), "library" | "sota")
+                        || lower.starts_with("library/")
+                        || lower.starts_with("sota/")
+                        || lower.ends_with(".bib")
+                        || lower.ends_with(".pdf")
+                        || !lower.rsplit('/').next().unwrap_or("").contains('.')
+                })
+            {
+                watcher_lit.request_scan();
+            }
+            watch_sink.emit(e);
+        })?;
 
         let scanning = Arc::new(AtomicBool::new(true));
         let (scan_index, scan_flag) = (Arc::clone(&index), Arc::clone(&scanning));
         let scan_lab = Arc::clone(&lab);
+        let scan_lit = Arc::clone(&literature);
         std::thread::Builder::new()
             .name("ros-full-scan".into())
             .spawn(move || {
@@ -83,6 +111,9 @@ impl Active {
                 let mut result = scan_index.full_scan(&mut |done, total| {
                     sink.emit(IndexEvent::ScanProgress { done, total })
                 });
+                if result.is_ok() {
+                    scan_lit.finish_initial_scan();
+                }
                 match scan_lab.scan(&[], &mut |done, total| {
                     sink.emit(IndexEvent::ScanProgress { done, total })
                 }) {
@@ -127,6 +158,7 @@ impl Active {
             workspace,
             index,
             lab,
+            literature,
             scanning,
             _watcher: watcher,
             _lab_watcher: lab_watcher,
@@ -192,6 +224,13 @@ impl AppState {
             .read()
             .as_ref()
             .map(|a| Arc::clone(&a.lab))
+            .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
+    }
+    pub fn literature(&self) -> Result<Arc<core_storage::literature::Literature>, IpcError> {
+        self.active
+            .read()
+            .as_ref()
+            .map(|active| Arc::clone(&active.literature))
             .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
     }
 }

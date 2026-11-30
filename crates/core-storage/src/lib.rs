@@ -14,6 +14,8 @@ mod graph;
 pub mod index;
 mod knowledge;
 pub mod lab;
+#[cfg(feature = "pdf")]
+pub mod literature;
 mod note;
 pub mod registry;
 mod search;

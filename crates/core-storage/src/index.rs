@@ -745,7 +745,7 @@ fn write_note(tx: &Connection, n: &NoteRow) -> Result<()> {
 }
 
 /// Searchable text of a paper: authors, venue and abstract.
-fn paper_body(p: &Paper) -> String {
+pub(crate) fn paper_body(p: &Paper) -> String {
     let mut body = String::new();
     for a in &p.authors {
         if !body.is_empty() {
@@ -757,9 +757,15 @@ fn paper_body(p: &Paper) -> String {
         }
         body.push_str(&a.family);
     }
-    for extra in [p.venue.as_deref(), p.abstract_text.as_deref()]
-        .into_iter()
-        .flatten()
+    for extra in [
+        Some(p.cite_key.as_str()),
+        p.doi.as_deref(),
+        p.arxiv_id.as_deref(),
+        p.venue.as_deref(),
+        p.abstract_text.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
     {
         if !body.is_empty() {
             body.push('\n');
@@ -802,7 +808,7 @@ fn write_bib(tx: &Connection, b: &BibRow) -> Result<()> {
             "INSERT INTO search_docs(kind, ref_id, title, body) VALUES ('paper', ?1, ?2, ?3)
              ON CONFLICT(kind, ref_id) DO UPDATE SET title = excluded.title, body = excluded.body",
         )?
-        .execute(params![key, p.title, paper_body(p)])?;
+        .execute(params![key, p.title, paper_search_body(tx, p)?])?;
     }
     for key in old.iter().filter(|k| !keep.contains(k.as_str())) {
         let deleted = tx
@@ -814,6 +820,18 @@ fn write_bib(tx: &Connection, b: &BibRow) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn paper_search_body(conn: &Connection, paper: &Paper) -> Result<String> {
+    let mut body = paper_body(paper);
+    let mut rows =
+        conn.prepare_cached("SELECT body FROM pdf_pages WHERE cite_key=?1 ORDER BY page")?;
+    let mut rows = rows.query([paper.cite_key.as_str()])?;
+    while let Some(row) = rows.next()? {
+        body.push('\n');
+        body.push_str(&row.get::<_, String>(0)?);
+    }
+    Ok(body)
 }
 
 /// Remove an indexed file by relative path; returns its kind when a file row existed.

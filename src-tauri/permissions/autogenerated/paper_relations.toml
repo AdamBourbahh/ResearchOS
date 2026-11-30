@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-paper-relations"
+description = "Enables the paper_relations command without any pre-configured scope."
+commands.allow = ["paper_relations"]
+
+[[permission]]
+identifier = "deny-paper-relations"
+description = "Denies the paper_relations command without any pre-configured scope."
+commands.deny = ["paper_relations"]

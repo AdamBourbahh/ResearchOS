@@ -25,6 +25,7 @@
     "@tauri-apps/api": "2.12.5",
     "@tauri-apps/plugin-dialog": "2.8.4",
     "katex": "0.19.1",
+    "pdfjs-dist": "6.5.438",
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "react-resizable-panels": "4.27.0",

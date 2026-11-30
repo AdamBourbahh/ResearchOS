@@ -10,6 +10,8 @@ mod bib;
 mod hypothesis;
 mod latex;
 mod note;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 
 pub use bib::{BibError, BibParse, parse_bibtex};
 pub use note::{Heading, ParsedLink, ParsedNote, frontmatter_lines, parse_note};

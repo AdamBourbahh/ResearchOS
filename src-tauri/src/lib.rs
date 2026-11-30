@@ -4,6 +4,7 @@
 mod commands;
 mod knowledge;
 mod lab;
+mod literature;
 mod state;
 
 use std::sync::{Arc, OnceLock};
@@ -94,6 +95,23 @@ pub fn run() {
             lab::lab_run,
             lab::lab_runs,
             lab::lab_series,
+            literature::papers_list,
+            literature::paper_detail,
+            literature::paper_import,
+            literature::paper_pdf_open,
+            literature::paper_pdf_range,
+            literature::paper_pdf_close,
+            literature::paper_pdf_find,
+            literature::paper_highlights,
+            literature::paper_highlight_edit,
+            literature::paper_relations,
+            literature::paper_relation_edit,
+            literature::citation_graph,
+            literature::sota_list,
+            literature::sota_create,
+            literature::sota_page,
+            literature::sota_edit,
+            literature::sota_export,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

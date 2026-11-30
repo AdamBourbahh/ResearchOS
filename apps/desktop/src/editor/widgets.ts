@@ -22,12 +22,7 @@ export class MathWidget extends WidgetType {
   }
 }
 
-const EMBED_NOTE: Record<string, string> = {
-  chart: "chart embed",
-  sota: "SOTA matrix embed",
-  hypothesis: "hypothesis embed",
-};
-const labRoots=new WeakMap<HTMLElement,()=>void>();
+const widgetRoots=new WeakMap<HTMLElement,()=>void>();
 const removed=new WeakSet<HTMLElement>();
 const measurements=new WeakMap<HTMLElement,ResizeObserver>();
 
@@ -41,27 +36,18 @@ export class EmbedWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const el = document.createElement("div");
     const kind = embedTypeOf(this.target);
-    if (kind === "chart" || kind === "hypothesis") {
+    if (kind) {
       el.className="cm-embed cm-embed-lab";
       el.contentEditable="false";
       el.textContent="Loading live view…";
-      void import("./labEmbeds").then(({mountLabEmbed})=>{
+      const load = kind === "sota" ? import("./sotaEmbed").then((m) => m.mountSotaEmbed) : import("./labEmbeds").then((m) => m.mountLabEmbed);
+      void load.then((mount)=>{
         if(removed.has(el))return;
         el.textContent="";
-        labRoots.set(el,mountLabEmbed(el,this.target));
+        widgetRoots.set(el,mount(el,this.target));
         const observer=new ResizeObserver(()=>view.requestMeasure());
         observer.observe(el);measurements.set(el,observer);
-      },()=>{if(!removed.has(el))el.textContent="Could not load the lab view";});
-      return el;
-    }
-    if (kind) {
-      el.className = "cm-embed cm-embed-chip";
-      const chip = document.createElement("span");
-      chip.className = "cm-embed-chip-label";
-      chip.textContent = EMBED_NOTE[kind] ?? kind;
-      const note = document.createElement("span");
-      note.textContent = `${this.target.slice(this.target.indexOf(":") + 1).trim()} · live view arrives with the ${kind === "sota" ? "Literature" : "Lab"} phase`;
-      el.append(chip, note);
+      },()=>{if(!removed.has(el))el.textContent="Could not load the live view";});
       return el;
     }
     el.className = "cm-embed cm-embed-note";
@@ -97,7 +83,7 @@ export class EmbedWidget extends WidgetType {
   }
   destroy(el: HTMLElement): void {
     removed.add(el); measurements.get(el)?.disconnect(); measurements.delete(el);
-    const dispose=labRoots.get(el); labRoots.delete(el);
+    const dispose=widgetRoots.get(el); widgetRoots.delete(el);
     if(dispose)queueMicrotask(dispose);
   }
 }

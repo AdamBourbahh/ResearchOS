@@ -1,7 +1,12 @@
 import type { GraphScope } from "../bindings/GraphScope";
 
 export type SplitDir = "row" | "column";
-export type PaneContent = { kind: "note"; id: string } | { kind: "graph"; scope: GraphScope } | { kind: "lab"; tab: "runs" | "hypotheses"; selected: string | null };
+export type LiteratureView =
+  | { type: "library"; importing?: boolean }
+  | { type: "paper"; key: string; page?: number; highlight?: string }
+  | { type: "sota"; id?: string; row?: string; column?: string }
+  | { type: "citations"; paper?: string };
+export type PaneContent = { kind: "note"; id: string } | { kind: "graph"; scope: GraphScope } | { kind: "lab"; tab: "runs" | "hypotheses"; selected: string | null } | { kind: "literature"; view: LiteratureView };
 export interface PaneLeaf { type: "leaf"; id: string; content: PaneContent | null }
 export interface PaneSplit { type: "split"; id: string; dir: SplitDir; a: PaneNode; b: PaneNode }
 export type PaneNode = PaneLeaf | PaneSplit;
@@ -99,6 +104,17 @@ export function focusNext(state: PaneState): PaneState {
 
 function setContent(state: PaneState, leafId: string, content: PaneContent | null): PaneState {
   return { ...state, root: mapNode(state.root, (n) => (n.id === leafId && n.type === "leaf" ? { ...n, content } : null)) };
+}
+
+export function openLiterature(state: PaneState, view: LiteratureView): PaneState {
+  const existing = leaves(state.root).find((leaf) => leaf.content?.kind === "literature");
+  const current = focusedLeaf(state);
+  if (existing || !current || !current.content || leaves(state.root).length >= MAX_PANES || current.content.kind !== "note") {
+    const target = existing?.id ?? state.focusedId;
+    return { ...setContent(state, target, { kind: "literature", view }), focusedId: target };
+  }
+  const split = splitFocused(state, "row");
+  return setContent(split, split.focusedId, { kind: "literature", view });
 }
 
 export function openLab(state: PaneState, tab: "runs" | "hypotheses", selected: string | null = null): PaneState {

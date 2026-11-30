@@ -83,10 +83,21 @@ fn handle_batch(index: &Index, paths: BTreeSet<PathBuf>, on_event: &dyn Fn(Index
     }
     let abs: Vec<PathBuf> = relevant.iter().map(|(p, _)| p.clone()).collect();
     match index.apply_changes(&abs) {
-        Ok(stats) if stats.indexed > 0 || stats.removed > 0 => on_event(IndexEvent::Changed {
-            stats,
-            paths: relevant.into_iter().map(|(_, rel)| rel).collect(),
-        }),
+        Ok(stats)
+            if stats.indexed > 0
+                || stats.removed > 0
+                || relevant.iter().any(|(_, path)| {
+                    matches!(path.as_str(), "library" | "sota")
+                        || path.starts_with("library/")
+                        || path.starts_with("sota/")
+                        || path.to_ascii_lowercase().ends_with(".pdf")
+                }) =>
+        {
+            on_event(IndexEvent::Changed {
+                stats,
+                paths: relevant.into_iter().map(|(_, rel)| rel).collect(),
+            })
+        }
         Ok(_) => {}
         Err(e) => on_event(IndexEvent::Error {
             message: e.to_string(),

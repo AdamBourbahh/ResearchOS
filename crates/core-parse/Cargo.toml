@@ -7,12 +7,16 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+pdf = ["dep:lopdf"]
+
 [dependencies]
 core-domain = { path = "../core-domain" }
 pulldown-cmark.workspace = true
 serde_yaml_ng.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
+lopdf = { version = "=0.47.0", optional = true, default-features = false }
 
 [lints]
 workspace = true

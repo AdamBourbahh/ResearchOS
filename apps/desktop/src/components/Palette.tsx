@@ -24,6 +24,8 @@ export function activateHit(hit: SearchHit): void {
   else if (hit.kind === "note") void usePanes.getState().openNote(hit.refId);
   else if (hit.kind === "run") usePanes.getState().showLab("runs",hit.refId);
   else if (hit.kind === "hypothesis") usePanes.getState().showLab("hypotheses",hit.refId);
+  else if (hit.kind === "paper") usePanes.getState().showLiterature({ type: "paper", key: hit.refId });
+  else if (hit.kind === "sota") usePanes.getState().showLiterature({ type: "sota", id: hit.refId });
   else notify(`${KIND_LABEL[hit.kind]} get a viewer in a later phase.`);
 }
 

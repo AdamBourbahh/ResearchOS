@@ -6,8 +6,7 @@ import { usePanes } from "../stores/panes";
 import { notify, reportError } from "../stores/toast";
 import { useWorkspace } from "../stores/workspace";
 import { chartRequest } from "./labEmbed";
-
-const EMBED_LABEL = { chart: "Chart", sota: "SOTA matrix", hypothesis: "Hypothesis" } as const;
+import { literatureTarget } from "./literatureLinks";
 
 /** Create a note from a title and open it in the focused pane with the cursor at the end. */
 export async function createNote(title: string): Promise<NoteContent | null> {
@@ -32,14 +31,24 @@ export function offerCreate(title: string): void {
 /** Ctrl/Cmd+click on a link token in the editor. */
 export async function followLink(tok: Pick<LinkToken, "kind" | "target">): Promise<void> {
   if (tok.kind === "citation") {
-    notify(`Paper @${tok.target}: the reader lands with the Literature phase`);
+    usePanes.getState().showLiterature({ type: "paper", key: tok.target });
     return;
+  }
+  const target = literatureTarget(tok.target);
+  if (target) {
+    const panes = usePanes.getState();
+    switch (target.type) {
+      case "paper": panes.showLiterature({ type: "paper", key: target.key }); return;
+      case "highlight": panes.showLiterature({ type: "paper", key: target.key, page: target.page, highlight: target.highlight }); return;
+      case "sota": panes.showLiterature({ type: "sota", id: target.matrix }); return;
+      case "sotaCell": panes.showLiterature({ type: "sota", id: target.matrix, row: target.row, column: target.column }); return;
+    }
   }
   const embed = embedTypeOf(tok.target);
   if(embed==="hypothesis") {usePanes.getState().showLab("hypotheses",tok.target.slice(tok.target.indexOf(":")+1).split("|")[0]!.trim());return;}
   if(embed==="chart") {try {const request=chartRequest(tok.target);usePanes.getState().showLab("runs",request.runIds[0]);}catch(e){reportError(e);}return;}
   if (embed) {
-    notify(`${EMBED_LABEL[embed]} embeds get a live view in a later phase`);
+    notify("Invalid literature link");
     return;
   }
   try {

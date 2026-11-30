@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sota-page"
+description = "Enables the sota_page command without any pre-configured scope."
+commands.allow = ["sota_page"]
+
+[[permission]]
+identifier = "deny-sota-page"
+description = "Denies the sota_page command without any pre-configured scope."
+commands.deny = ["sota_page"]

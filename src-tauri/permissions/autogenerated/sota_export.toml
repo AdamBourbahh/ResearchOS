@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sota-export"
+description = "Enables the sota_export command without any pre-configured scope."
+commands.allow = ["sota_export"]
+
+[[permission]]
+identifier = "deny-sota-export"
+description = "Denies the sota_export command without any pre-configured scope."
+commands.deny = ["sota_export"]

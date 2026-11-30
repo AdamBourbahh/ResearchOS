@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sota-create"
+description = "Enables the sota_create command without any pre-configured scope."
+commands.allow = ["sota_create"]
+
+[[permission]]
+identifier = "deny-sota-create"
+description = "Denies the sota_create command without any pre-configured scope."
+commands.deny = ["sota_create"]

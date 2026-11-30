@@ -32,6 +32,23 @@
     "allow-lab-export-table",
     "allow-lab-run",
     "allow-lab-runs",
-    "allow-lab-series"
+    "allow-lab-series",
+    "allow-papers-list",
+    "allow-paper-detail",
+    "allow-paper-import",
+    "allow-paper-pdf-open",
+    "allow-paper-pdf-range",
+    "allow-paper-pdf-close",
+    "allow-paper-pdf-find",
+    "allow-paper-highlights",
+    "allow-paper-highlight-edit",
+    "allow-paper-relations",
+    "allow-paper-relation-edit",
+    "allow-citation-graph",
+    "allow-sota-list",
+    "allow-sota-create",
+    "allow-sota-page",
+    "allow-sota-edit",
+    "allow-sota-export"
   ]
 }

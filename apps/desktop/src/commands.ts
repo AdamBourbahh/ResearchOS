@@ -8,6 +8,10 @@ export interface CommandDef {
 }
 
 export const COMMANDS: readonly CommandDef[] = [
+  { id: "literature.library", title: "Open paper library", shortcut: null, keywords: ["literature", "library", "paper", "PDF"] },
+  { id: "literature.import", title: "Import paper", shortcut: null, keywords: ["arXiv", "DOI", "BibTeX", "PDF", "paper"] },
+  { id: "literature.sota", title: "Open SOTA matrices", shortcut: null, keywords: ["table", "SOTA", "matrix", "benchmark"] },
+  { id: "literature.citations", title: "Open citation graph", shortcut: null, keywords: ["paper", "citations", "lineage", "references"] },
   { id: "lab.runs", title: "Open experiment ledger", shortcut: null, keywords: ["lab","runs","experiments","chart","diff","latex"] },
   { id: "lab.hypotheses", title: "Open hypothesis registry", shortcut: null, keywords: ["lab","hypotheses","registry","new","create"] },
   { id: "pane.splitRight", title: "Split pane right", shortcut: "Ctrl+\\", keywords: ["split", "pane", "vertical", "side"] },

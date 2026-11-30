@@ -25,6 +25,10 @@ pub(crate) fn is_bib(rel: &str) -> bool {
 /// Resolve a path written relative to the `.bib` file into a workspace-relative path.
 /// `None` when it climbs out of the workspace.
 fn workspace_relative(bib_rel: &str, path: &str) -> Option<String> {
+    if path.starts_with('/') || path.starts_with('\\') || path.contains(':') || path.contains('\\')
+    {
+        return None;
+    }
     let mut parts: Vec<&str> = bib_rel.split('/').collect();
     parts.pop(); // the file name
     for seg in path.split('/') {

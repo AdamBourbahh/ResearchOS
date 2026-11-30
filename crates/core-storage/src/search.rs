@@ -35,7 +35,7 @@ type Key = (SearchKind, String);
 
 /// FTS5 MATCH expression: every alphanumeric token quoted as a prefix term, AND-ed.
 /// `None` when the text has no tokens.
-fn fts_expression(text: &str, prefix_min: usize) -> Option<String> {
+pub(crate) fn fts_expression(text: &str, prefix_min: usize) -> Option<String> {
     let mut out = String::new();
     for tok in text
         .split(|c: char| !c.is_alphanumeric())

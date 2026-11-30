@@ -1,38 +1,40 @@
 # STATE - ResearchOS
 
-Phase: **3 complete - awaiting review** (2026-11-30)
-Schema: v3 (`schema/schema.sql`, `SCHEMA_VERSION = 3`) | IPC binary: v1 (implemented)
+Phase **4 complete, awaiting review** (2026-11-30)
+SQLite schema v4 | binary IPC v1
 
 ## Done
-- P0-P2: domain/bindings/schema; workspace registry, WAL/FTS5+fuzzy index and watcher;
-  Tauri shell, split panes, palette; Markdown/BibTeX parser, CodeMirror/KaTeX editor,
-  autosave/conflicts/CRLF/Vim, links/completion/backlinks, Canvas knowledge graph.
-- P3 `core-lab`: safe mmap snapshots + rayon CSV/TSV/JSONL/NDJSON ingestion; optional
-  projected Arrow/Parquet (enabled in app); numeric columns, gaps, precise relative time.
-- P3 compute: LTTB <=8192, EMA, full-curve std/minmax bands, ROS1 binary encoder;
-  zero-copy TS decoder, bounded sample cache; cancellable workspace scans/watcher.
-- P3 storage: runs/run_metrics and hypothesis registry, metadata sidecars, incremental
-  updates/deletions, cache rebuild, searchable IDs/frontmatter, run diff, LaTeX export.
-- P3 UI: experiment ledger, hypothesis creation/registry, uPlot eight-run charts,
-  zoom/pan/resampling, matching legends, live chart/hypothesis embeds; +8 IPC commands.
-- Fixed palette registration during workspace open, FTS kinds before LIMIT,
-  nested hypothesis identity collisions, startup lab counts and time-offset cache keys.
-- Verification: Rust 253, UI 151, real-app P3 E2E 17 PASS (incl. byte-exact embed saves);
-  fmt/clippy/tsc/build/frozen installs/binding drift PASS. Usage: `docs/lab.md`.
 
-## Measured (release, this PC)
-- CSV 1M rows/3 cols median 37.2 ms, max 47.9 ms (<300) PASS.
-- Charts: 8 x 1M sources, actual redraws 145.0 FPS; renderer CPU 1.59 ms/frame PASS.
-- Search 50k notes p95 5.59 ms (<15) PASS; cold start median 341.1 ms, max 389.0 ms PASS.
-- Idle RAM 183.6 MB private total (<120) FAIL; existing owner-deferred exception (app 6.9 MB).
+- P0–P2 built the domain, workspace registry, FTS5 and fuzzy index, watcher, Tauri shell,
+  split panes, palette, Markdown and BibTeX parsing, CodeMirror and KaTeX editor,
+  autosave, conflicts, links, completion, backlinks, and Canvas knowledge graph.
+- P3 added streaming and mmap ingestion, Rust LTTB and bands, ROS1 binary charts,
+  run ledger and diffs, hypothesis registry, LaTeX export, and live embeds.
+- P4 adds arXiv metadata and PDF downloads, Crossref DOI metadata and references,
+  native BibTeX and PDF import, and background indexing of PDF text.
+- The bundled PDF.js reader supports page search and revision-aware highlights.
+  Highlight links reopen the exact saved selection after restart.
+- Virtualized SOTA matrices support typed edits in the app, live note embeds, and
+  LaTeX export. The citation graph shows Crossref references and manual typed edges.
+- Release build, fmt, Clippy, TypeScript, frozen installs, and binding drift passed.
+  Tests passed across Rust (281), UI (153), and release-app E2E (P4 29, P3 17, P2 11).
+- Rust fixtures cover managed imports and provider responses. Picker selection remains manual.
+  Usage is documented in `docs/literature.md` and `docs/lab.md`.
+
+## Measured on this PC
+
+- First paint 324.0 ms median and 349.6 ms max over seven runs (<400 ms).
+- Search across 50,000 notes took 5.17 ms p95 (<15 ms).
+- Charts sustained 145.5 FPS (120 target) from eight 1M-row sources at 1.54 ms/frame CPU.
+- Idle RAM was 181.0 MB private total (7.9 MB app), above the owner-deferred 120 MB budget.
+- P3 CSV baseline for 1M rows and 3 columns was 37.2 ms median and 47.9 ms max (<300 ms).
 
 ## Open issues
-- Superpowers plugin not installed (needs `claude` CLI).
-- Tauri pinned to 2.12.x until tauri-plugin-dialog supports gtk 0.19.
-- Deleted-on-disk notes: editor keeps the buffer (no note-delete signal in IndexEvent).
-- NoteEditor chunk 206 KB gz (lang-markdown pulls HTML/CSS/JS parsers).
 
-## Next: Phase 4 entry point (after review)
-1. arXiv/DOI/BibTeX/PDF import; background PDF text extraction/indexing.
-2. pdf.js reader with anchored highlights and file sidecars.
-3. Virtualized typed SOTA matrix, LaTeX export/live embeds, citation graph.
+- Superpowers requires the `claude` CLI. Tauri stays on 2.12.x pending GTK compatibility.
+- Deleted notes keep their editor buffer. The lazy NoteEditor chunk is 206 KB gzipped.
+
+## Next after review
+
+Start Phase 5 with `AgentAdapter` plus SSE provider adapters. Then add PTY CLI bridges,
+keystore, MCP permissions, context composer, token estimates, cache tracking, and cost ledger.

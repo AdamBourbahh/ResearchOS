@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-paper-highlights"
+description = "Enables the paper_highlights command without any pre-configured scope."
+commands.allow = ["paper_highlights"]
+
+[[permission]]
+identifier = "deny-paper-highlights"
+description = "Denies the paper_highlights command without any pre-configured scope."
+commands.deny = ["paper_highlights"]

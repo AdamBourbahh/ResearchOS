@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GraphData } from "../bindings/GraphData";
 import type { GraphScope } from "../bindings/GraphScope";
+import type { CitationGraph } from "../bindings/CitationGraph";
+import type { CitationKind } from "../bindings/CitationKind";
 import { graphQuery } from "../ipc/graph";
 import { subscribeApp } from "../lib/bus";
 import { boundsOfXY, fitBounds, panBy, zoomAround, type Camera } from "../lib/graphCamera";
@@ -9,7 +11,7 @@ import { splitTarget } from "../lib/links";
 import { offerCreate } from "../lib/noteActions";
 import { usePanes } from "../stores/panes";
 import { useTheme } from "../stores/theme";
-import { notify, reportError } from "../stores/toast";
+import { reportError } from "../stores/toast";
 
 const REQUERY_DEBOUNCE_MS = 400;
 const CLICK_SLOP_PX = 4;
@@ -17,7 +19,7 @@ const LABEL_CAP = 250;
 const LABEL_ALWAYS_BELOW = 60;
 const LABEL_ZOOM_FACTOR = 2.5;
 
-interface Colors { note: string; paper: string; missing: string; edge: string; edgeHot: string; fg: string; dim: string; halo: string }
+interface Colors { note: string; paper: string; missing: string; edge: string; edgeHot: string; fg: string; dim: string; halo: string; citations: Record<CitationKind, string> }
 
 function readColors(): Colors {
   const cs = getComputedStyle(document.documentElement);
@@ -31,17 +33,24 @@ function readColors(): Colors {
     fg: v("--color-fg", "#d9dfe8"),
     dim: v("--color-dim", "#8b96a8"),
     halo: v("--color-surface", "#10141a"),
+    citations: {
+      cites: v("--color-kind-paper", "#5db5e8"),
+      extends: v("--color-accent", "#9a8cff"),
+      benchmarks: v("--color-ok", "#61c79b"),
+      contradicts: v("--color-err", "#f0706d"),
+    },
   };
 }
 
 const scopeKey = (s: GraphScope) => (s.type === "global" ? "global" : `local:${s.note}:${s.depth}`);
 
-interface Props { leafId: string; scope: GraphScope }
+interface Props { leafId: string; scope: GraphScope; citations?: CitationGraph }
 
-export default function GraphPane({ leafId, scope }: Props) {
+export default function GraphPane({ leafId, scope, citations }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const model = useRef<GraphModel | null>(null);
+  const directed = useRef<CitationGraph["edges"] | undefined>(undefined);
   const cam = useRef<Camera>({ x: 0, y: 0, zoom: 1 });
   const fitZoom = useRef(1);
   const size = useRef({ w: 0, h: 0 });
@@ -100,6 +109,30 @@ export default function GraphPane({ leafId, scope }: Props) {
       }
       return any;
     };
+    if (directed.current) {
+      for (const kind of Object.keys(c.citations) as CitationKind[]) {
+        ctx.beginPath();
+        ctx.strokeStyle = c.citations[kind];
+        for (const edge of directed.current) {
+          if (edge.kind !== kind) continue;
+          const x1 = m.xs[edge.source]! * zoom + ox, y1 = m.ys[edge.source]! * zoom + oy;
+          const x2 = m.xs[edge.target]! * zoom + ox, y2 = m.ys[edge.target]! * zoom + oy;
+          if ((x1 < -12 && x2 < -12) || (x1 > w + 12 && x2 > w + 12) || (y1 < -12 && y2 < -12) || (y1 > h + 12 && y2 > h + 12)) continue;
+          const distance = Math.hypot(x2 - x1, y2 - y1);
+          const end = m.radius[edge.target]! + 2;
+          if (distance < end + m.radius[edge.source]!) continue;
+          const dx = (x2 - x1) / distance, dy = (y2 - y1) / distance;
+          const px = x2 - dx * end, py = y2 - dy * end;
+          ctx.moveTo(x1, y1); ctx.lineTo(px, py);
+          ctx.lineTo(px - 7 * dx + 3 * dy, py - 7 * dy - 3 * dx);
+          ctx.moveTo(px, py);
+          ctx.lineTo(px - 7 * dx - 3 * dy, py - 7 * dy + 3 * dx);
+        }
+        ctx.globalAlpha = 0.62;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    } else {
     ctx.lineWidth = 1;
     ctx.strokeStyle = c.edge;
     ctx.globalAlpha = dimOthers ? 0.25 : 0.7;
@@ -113,6 +146,7 @@ export default function GraphPane({ leafId, scope }: Props) {
       ctx.strokeStyle = c.edgeHot;
       ctx.lineWidth = 1.4;
       if (pass(true, 0)) ctx.stroke();
+    }
     }
 
     // nodes: batched by (kind, dimmed)
@@ -206,10 +240,15 @@ export default function GraphPane({ leafId, scope }: Props) {
     async (refit: boolean) => {
       const mine = ++seq.current;
       try {
-        const data: GraphData = await graphQuery(scope);
+        const data: GraphData = citations ? {
+          nodes: citations.nodes,
+          edges: citations.edges.map(({ source, target }) => ({ source, target, kind: "cite" })),
+          truncated: citations.truncated,
+        } : await graphQuery(scope);
         if (mine !== seq.current) return;
         const m = buildGraphModel(data);
         model.current = m;
+        directed.current = citations?.edges;
         hot.current = new Uint8Array(m.n);
         hover.current = -1;
         setInfo({ nodes: m.n, edges: m.esrc.length, truncated: data.truncated });
@@ -227,7 +266,7 @@ export default function GraphPane({ leafId, scope }: Props) {
     },
     // scope identity is its key; the object may be re-created on every pane update
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, fit, render],
+    [key, citations, fit, render],
   );
 
   useEffect(() => {
@@ -240,6 +279,7 @@ export default function GraphPane({ leafId, scope }: Props) {
         if (e.leafId === leafId) fit();
         return;
       }
+      if (citations) return; // The literature pane handles requery and filters.
       if (e.type === "saved") return; // the indexer reports it as "index" shortly after
       clearTimeout(timer);
       timer = setTimeout(() => void load(false), REQUERY_DEBOUNCE_MS);
@@ -249,7 +289,7 @@ export default function GraphPane({ leafId, scope }: Props) {
       clearTimeout(timer);
       seq.current++;
     };
-  }, [load, fit, leafId]);
+  }, [load, fit, leafId, citations]);
 
   // local graphs follow the last focused note pane
   useEffect(() => {
@@ -341,7 +381,7 @@ export default function GraphPane({ leafId, scope }: Props) {
       if (i < 0) return;
       const node = m.data.nodes[i]!;
       if (node.kind === "note") void usePanes.getState().openNoteBeside(node.id, leafId);
-      else if (node.kind === "paper") notify(`Paper ${node.title}: the reader lands with the Literature phase`);
+      else if (node.kind === "paper") usePanes.getState().showLiterature({ type: "paper", key: node.id.replace(/^@/, "") });
       else offerCreate(node.title || splitTarget(node.id).page || node.id);
     };
     const onLeave = () => {
@@ -390,7 +430,7 @@ export default function GraphPane({ leafId, scope }: Props) {
         ref={canvas}
         tabIndex={0}
         role="img"
-        aria-label={scope.type === "global" ? "Global knowledge graph" : "Local knowledge graph"}
+        aria-label={citations ? "Paper citation graph" : scope.type === "global" ? "Global knowledge graph" : "Local knowledge graph"}
         onKeyDown={onKey}
         className="block touch-none"
       />
@@ -404,7 +444,7 @@ export default function GraphPane({ leafId, scope }: Props) {
         <span>drag to pan {"·"} wheel to zoom {"·"} f to fit</span>
       </div>
       {!loading && info && info.nodes === 0 && (
-        <p className="absolute inset-0 flex items-center justify-center text-sm text-faint">No links to draw yet. Link notes with [[wikilinks]] and they appear here.</p>
+        <p className="absolute inset-0 flex items-center justify-center text-sm text-faint">{citations ? "Import papers to see their citation graph." : "No links to draw yet. Link notes with [[wikilinks]] and they appear here."}</p>
       )}
       {loading && <p className="absolute left-3 top-2 text-sm text-faint">Loading graph{"…"}</p>}
     </div>

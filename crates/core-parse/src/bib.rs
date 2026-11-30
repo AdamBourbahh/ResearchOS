@@ -6,6 +6,18 @@ use core_domain::{Author, CiteKey, Paper};
 
 use crate::latex::decode;
 
+/// Braces and quote characters preceded by a TeX escape are field content.
+fn structural_bytes(bytes: &[u8]) -> impl Iterator<Item = (usize, u8)> + '_ {
+    let mut escaped = false;
+    bytes.iter().copied().enumerate().filter(move |&(_, byte)| {
+        if std::mem::take(&mut escaped) {
+            return false;
+        }
+        escaped = byte == b'\\';
+        !escaped
+    })
+}
+
 /// A malformed entry or field; parsing continues after it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("line {line}: {message}")]
@@ -77,7 +89,7 @@ impl Cur<'_> {
     /// Index of the `}` matching the `{` at `pos`.
     fn brace_end(&self) -> Option<usize> {
         let mut depth = 0_usize;
-        for (k, &c) in self.s.as_bytes()[self.pos..self.end].iter().enumerate() {
+        for (k, c) in structural_bytes(&self.s.as_bytes()[self.pos..self.end]) {
             match c {
                 b'{' => depth += 1,
                 b'}' => {
@@ -95,7 +107,7 @@ impl Cur<'_> {
     /// Index of the closing `"` of the quoted string starting at `pos`.
     fn quote_end(&self) -> Option<usize> {
         let mut depth = 0_usize;
-        for (k, &c) in self.s.as_bytes()[self.pos + 1..self.end].iter().enumerate() {
+        for (k, c) in structural_bytes(&self.s.as_bytes()[self.pos + 1..self.end]) {
             match c {
                 b'{' => depth += 1,
                 b'}' => depth = depth.saturating_sub(1),
@@ -176,7 +188,8 @@ impl Parser<'_> {
         let b = self.s.as_bytes();
         let paren = b[open] == b'(';
         let mut depth = 0_usize;
-        for (i, &c) in b.iter().enumerate().skip(open + 1) {
+        for (relative, c) in structural_bytes(&b[open + 1..]) {
+            let i = open + 1 + relative;
             match c {
                 b'{' => depth += 1,
                 b'}' if depth == 0 && !paren => return Some(i + 1),
