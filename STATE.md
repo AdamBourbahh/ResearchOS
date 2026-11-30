@@ -33,6 +33,14 @@ SQLite schema v5 | binary IPC v1
 - PDF hard-killed mid-extraction stays "failed" until the file changes.
 - core-storage has unused deps (blake3, url, uuid) without the `pdf` feature.
 
-## Next after approval
-Phase 5: AgentAdapter + SSE adapters, PTY CLI bridges, keystore, MCP permissions,
-context composer, token estimates, cache tracking, cost ledger.
+## Phase 5 - IN PROGRESS (paused 2026-11-30)
+- Done on main: contract (885c3bd: core-domain agent_hub DTOs, AgentAdapter trait),
+  core-agents (d44e7d2: Anthropic/OpenAI-compat/Gemini SSE, keystore, pricing, tokens,
+  context composer, ledger, sessions, AgentHub; 57 tests), UI (f53561a: Agent Hub, CLI pane).
+- Pending branch `worktree-agent-a7317fe005712f754`: core-agents `cli/` + `crates/core-mcp`
+  (bin researchos-mcp). Merge when its worker reports done (check `git log` on that branch).
+- TODO: `src-tauri/src/agents.rs` - ContextSource impl over Index/Lab/Literature (enforce
+  AgentRules.deny_paths there), AgentHub on `Active`, commands agent_* / cli_* / mcp_*
+  (names in apps/desktop/src/ipc/agents.ts), build.rs + capabilities, trust/permissions files
+  in app data dir; then E2E (scripts/e2e), phase-gate, this file.
+- Follow-ups: session delete/rename; McpToolInfo effective flag.
