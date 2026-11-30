@@ -1,0 +1,68 @@
+import { PALETTE_COMMAND } from "./keymap";
+import { nf } from "./lib/format";
+import { pickFolder } from "./ipc/workspace";
+import { usePalette } from "./stores/palette";
+import { usePanes } from "./stores/panes";
+import { useTheme } from "./stores/theme";
+import { notify, reportError } from "./stores/toast";
+import { useUi } from "./stores/ui";
+import { useWorkspace } from "./stores/workspace";
+
+export async function openWorkspaceDialog(): Promise<void> {
+  try {
+    const root = await pickFolder();
+    if (root) await useWorkspace.getState().open(root);
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+/** Every palette command and global shortcut ends up here. */
+export function runCommand(id: string): void {
+  const hasWorkspace = useWorkspace.getState().current !== null;
+  const panes = usePanes.getState();
+  switch (id) {
+    case PALETTE_COMMAND: {
+      const p = usePalette.getState();
+      if (p.open) p.hide();
+      else p.show();
+      break;
+    }
+    case "pane.splitRight":
+      if (hasWorkspace) panes.split("row");
+      break;
+    case "pane.splitDown":
+      if (hasWorkspace) panes.split("column");
+      break;
+    case "pane.close":
+      if (hasWorkspace) panes.close();
+      break;
+    case "pane.focusNext":
+      if (hasWorkspace) panes.focusNext();
+      break;
+    case "theme.toggle":
+      useTheme.getState().toggle();
+      break;
+    case "workspace.open":
+      void openWorkspaceDialog();
+      break;
+    case "workspace.create":
+      useUi.getState().setWelcomeOpen(true);
+      break;
+    case "workspace.switch":
+      useUi.getState().setSwitcherOpen(true);
+      break;
+    case "sidebar.toggle":
+      useUi.getState().toggleSidebar();
+      break;
+    case "index.status": {
+      const s = useWorkspace.getState().stats;
+      notify(
+        s
+          ? `${nf.format(s.notes)} notes \u00b7 ${nf.format(s.files)} files \u00b7 last pass ${nf.format(s.indexed)} indexed, ${nf.format(s.removed)} removed in ${nf.format(s.elapsedMs)} ms`
+          : "No index yet - open a workspace first",
+      );
+      break;
+    }
+  }
+}

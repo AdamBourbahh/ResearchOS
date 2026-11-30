@@ -7,3 +7,4 @@ dist/
 .researchos/cache/
 .DS_Store
 # generated TS bindings are committed on purpose (apps/desktop/src/bindings/)
+src-tauri/gen/

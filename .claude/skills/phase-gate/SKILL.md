@@ -25,7 +25,8 @@ Must print nothing new after the run (bindings committed and current).
 ## 3. Frontend (from Phase 1 on - skip while `apps/desktop/package.json` does not exist)
 ```powershell
 pnpm -C apps/desktop install --frozen-lockfile
-pnpm -C apps/desktop tsc --noEmit
+pnpm -C apps/desktop tsc
+pnpm -C apps/desktop test --run
 pnpm -C apps/desktop build
 ```
 Phase 0 only (no package yet): type-check the generated bindings directly:
@@ -35,10 +36,12 @@ npx -y -p typescript tsc --noEmit --strict --skipLibCheck (Get-ChildItem apps/de
 
 ## 4. App (from Phase 1 on)
 ```powershell
-pnpm -C apps/desktop tauri build --debug --no-bundle
+pnpm install; pnpm tauri build --no-bundle          # repo root; never plain cargo build
+cargo run --release -p core-storage --example search_bench
+pwsh scripts/perf-probe.ps1 -Workspace <folder with notes> -Runs 7
 ```
-Plus the perf probes listed for the phase in `docs/ARCHITECTURE.md` (startup time, idle RAM,
-search latency). Report measured numbers, never estimates.
+Kill leftover `researchos` processes first (a running exe blocks the rebuild).
+Report measured numbers against `docs/ARCHITECTURE.md` budgets, never estimates.
 
 ## 5. Acceptance criteria
 Check each criterion for the phase in `docs/ARCHITECTURE.md` section "Roadmap" one by one;

@@ -28,9 +28,20 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                            # also regenerates TS bindings
 cargo test -p core-domain                         # bindings only -> apps/desktop/src/bindings
-pnpm -C apps/desktop tsc --noEmit                 # from Phase 1
-pnpm -C apps/desktop tauri dev                    # from Phase 1
+pnpm -C apps/desktop tsc                          # UI type-check
+pnpm -C apps/desktop test --run                   # UI unit/component tests (Vitest)
+pnpm tauri dev                                    # run the app (repo root; starts Vite)
+pnpm tauri build --no-bundle                      # release exe -> target/release/researchos.exe
+cargo run --release -p core-storage --example search_bench   # search p50/p95/p99 on 50k notes
+pwsh scripts/perf-probe.ps1 -Workspace <folder>   # cold start + idle RAM on the release exe
 ```
+- Build the app ONLY through the Tauri CLI. Plain `cargo build -p researchos` lacks the
+  `custom-protocol` feature, so the exe loads the dev URL and never reports first paint.
+- `researchos.exe <folder>` opens that workspace at startup (off the main thread).
+- `RESEARCHOS_TRACE_STARTUP=1` prints startup phase marks; `RESEARCHOS_EXIT_AFTER_READY=1`
+  exits after first paint (used by perf-probe).
+- UI debugging in the real WebView2: launch with
+  `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9333"` and attach over CDP.
 
 ## Crate boundaries
 `core-domain <- core-parse <- core-storage <- {core-lab, core-agents, core-learning} <- src-tauri`
@@ -58,3 +69,7 @@ keyboard-first (everything reachable from Ctrl/Cmd+K); virtualized lists; Canvas
 ## Windows notes
 - Rust MSVC toolchain + VS 2022 Build Tools (VCTools) are installed; WebView2 present.
 - Files are LF (`.gitattributes`). pnpm 12 via corepack.
+- Tauri is pinned to 2.12.x (`tauri ~2.12.7`, `tauri-build ~2.7`, `@tauri-apps/api` 2.12.5,
+  CLI 2.12.6): tauri 2.13.0 moved to gtk 0.19 while `tauri-plugin-dialog` 2.8.4 still needs
+  gtk 0.18 (resolver conflict, even on Windows). Bump all together once the plugins catch up.
+- Two npm packages: repo root (Tauri CLI only) and `apps/desktop` (own lockfile).

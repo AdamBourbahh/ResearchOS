@@ -1,0 +1,158 @@
+import { create } from "zustand";
+import type { IndexEvent } from "../bindings/IndexEvent";
+import type { IndexStats } from "../bindings/IndexStats";
+import type { NoteSummary } from "../bindings/NoteSummary";
+import type { Workspace } from "../bindings/Workspace";
+import type { WorkspaceId } from "../bindings/WorkspaceId";
+import type { WorkspaceKind } from "../bindings/WorkspaceKind";
+import type { WorkspaceSummary } from "../bindings/WorkspaceSummary";
+import { notesList } from "../ipc/notes";
+import {
+  indexStatus, workspaceCreate, workspaceCurrent, workspaceEvents, workspaceForget, workspaceList, workspaceOpen,
+} from "../ipc/workspace";
+import { usePanes } from "./panes";
+import { reportError } from "./toast";
+import { useUi } from "./ui";
+
+export interface IndexerState {
+  phase: "idle" | "scanning";
+  done: number;
+  total: number;
+  /** Human label of the last event, e.g. "3 files changed". */
+  last: string | null;
+  lastAt: number | null;
+  error: string | null;
+}
+
+const IDLE: IndexerState = { phase: "idle", done: 0, total: 0, last: null, lastAt: null, error: null };
+
+interface WorkspaceState {
+  current: Workspace | null;
+  recents: WorkspaceSummary[];
+  notes: NoteSummary[];
+  stats: IndexStats | null;
+  indexer: IndexerState;
+  booted: boolean;
+  boot: () => Promise<void>;
+  refreshRecents: () => Promise<void>;
+  refreshNotes: () => Promise<void>;
+  open: (root: string) => Promise<boolean>;
+  create: (args: { root: string; name: string; kind: WorkspaceKind }) => Promise<boolean>;
+  forget: (id: WorkspaceId) => Promise<void>;
+  handleIndexEvent: (e: IndexEvent) => void;
+}
+
+export const useWorkspace = create<WorkspaceState>((set, get) => {
+  async function enter(ws: Workspace): Promise<void> {
+    usePanes.getState().reset();
+    useUi.getState().setWelcomeOpen(false);
+    set({ current: ws, notes: [], stats: null, indexer: IDLE });
+    try {
+      await workspaceEvents(get().handleIndexEvent);
+    } catch (e) {
+      reportError(e);
+    }
+    await Promise.all([
+      get().refreshNotes(),
+      indexStatus().then((stats) => set({ stats })).catch(reportError),
+      get().refreshRecents(),
+    ]);
+  }
+
+  return {
+    current: null,
+    recents: [],
+    notes: [],
+    stats: null,
+    indexer: IDLE,
+    booted: false,
+
+    boot: async () => {
+      try {
+        const [cur] = await Promise.all([workspaceCurrent(), get().refreshRecents()]);
+        if (cur) await enter(cur);
+      } catch (e) {
+        reportError(e);
+      } finally {
+        set({ booted: true });
+      }
+    },
+
+    refreshRecents: async () => {
+      try {
+        set({ recents: await workspaceList() });
+      } catch (e) {
+        reportError(e);
+      }
+    },
+
+    refreshNotes: async () => {
+      try {
+        set({ notes: await notesList() });
+      } catch (e) {
+        reportError(e);
+      }
+    },
+
+    open: async (root) => {
+      try {
+        await enter(await workspaceOpen(root));
+        return true;
+      } catch (e) {
+        reportError(e);
+        return false;
+      }
+    },
+
+    create: async (args) => {
+      try {
+        await enter(await workspaceCreate(args));
+        return true;
+      } catch (e) {
+        reportError(e);
+        return false;
+      }
+    },
+
+    forget: async (id) => {
+      try {
+        await workspaceForget(id);
+        await get().refreshRecents();
+      } catch (e) {
+        reportError(e);
+      }
+    },
+
+    handleIndexEvent: (e) => {
+      const now = Date.now();
+      switch (e.type) {
+        case "scanStarted":
+          set({ indexer: { ...get().indexer, phase: "scanning", done: 0, total: 0, error: null } });
+          break;
+        case "scanProgress":
+          set({ indexer: { ...get().indexer, phase: "scanning", done: e.done, total: e.total } });
+          break;
+        case "scanFinished":
+          set({
+            stats: e.stats,
+            indexer: { phase: "idle", done: 0, total: 0, last: `scan: ${e.stats.indexed} indexed`, lastAt: now, error: null },
+          });
+          void get().refreshNotes();
+          void usePanes.getState().reloadPaths(null);
+          break;
+        case "changed":
+          set({
+            stats: e.stats,
+            indexer: { ...get().indexer, phase: "idle", last: `${e.paths.length} changed`, lastAt: now, error: null },
+          });
+          void get().refreshNotes();
+          void usePanes.getState().reloadPaths(e.paths);
+          break;
+        case "error":
+          set({ indexer: { ...get().indexer, phase: "idle", error: e.message } });
+          reportError({ code: "internal", message: e.message });
+          break;
+      }
+    },
+  };
+});

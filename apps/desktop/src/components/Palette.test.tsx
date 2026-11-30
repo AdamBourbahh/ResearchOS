@@ -1,0 +1,76 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SearchHit } from "../bindings/SearchHit";
+
+const searchQuery = vi.hoisted(() => vi.fn());
+const noteRead = vi.hoisted(() => vi.fn());
+vi.mock("../ipc/search", () => ({ searchQuery }));
+vi.mock("../ipc/notes", () => ({ noteRead, notesList: vi.fn() }));
+vi.mock("../ipc/workspace", () => ({
+  pickFolder: vi.fn(), workspaceList: vi.fn(), workspaceCurrent: vi.fn(), workspaceCreate: vi.fn(),
+  workspaceOpen: vi.fn(), workspaceForget: vi.fn(), workspaceEvents: vi.fn(), indexStatus: vi.fn(),
+  commandsRegister: vi.fn(), appReady: vi.fn(),
+}));
+
+import { usePalette } from "../stores/palette";
+import { usePanes } from "../stores/panes";
+import { useTheme } from "../stores/theme";
+import { Palette } from "./Palette";
+
+const HITS: SearchHit[] = [
+  { kind: "note", refId: "lab/alpha", title: "Alpha notes", snippet: "about priors", titleMatches: [0, 1], score: 9 },
+  { kind: "note", refId: "lab/beta", title: "Beta", snippet: null, titleMatches: [], score: 8 },
+  { kind: "command", refId: "theme.toggle", title: "Toggle light/dark theme", snippet: null, titleMatches: [], score: 7 },
+];
+
+describe("Palette", () => {
+  beforeEach(() => {
+    searchQuery.mockReset().mockResolvedValue(HITS);
+    noteRead.mockReset().mockImplementation(async (id: string) => ({ id, title: id, path: `${id}.md`, text: "body" }));
+    usePalette.setState({ open: false, query: "", hits: [], selected: 0 });
+    usePanes.getState().reset();
+    useTheme.setState({ theme: "dark" });
+  });
+
+  it("opens, groups results by kind and highlights title matches", async () => {
+    render(<Palette />);
+    usePalette.getState().show();
+    expect(await screen.findByText("Notes")).toBeInTheDocument();
+    expect(screen.getByText("Commands")).toBeInTheDocument();
+    const marks = document.querySelectorAll("mark");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.textContent).toBe("Al");
+    expect(screen.getByText("about priors")).toBeInTheDocument();
+  });
+
+  it("Enter on a note opens it in the focused pane and closes the palette", async () => {
+    const user = userEvent.setup();
+    render(<Palette />);
+    usePalette.getState().show();
+    await screen.findByText("Commands");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(usePalette.getState().open).toBe(false));
+    const s = usePanes.getState();
+    expect(s.root.type === "leaf" && s.root.noteId).toBe("lab/beta");
+    expect(noteRead).toHaveBeenCalledWith("lab/beta");
+  });
+
+  it("Enter on a command runs it", async () => {
+    const user = userEvent.setup();
+    render(<Palette />);
+    usePalette.getState().show();
+    await screen.findByText("Commands");
+    await user.keyboard("{ArrowUp}{Enter}");
+    await waitFor(() => expect(useTheme.getState().theme).toBe("light"));
+  });
+
+  it("Escape closes", async () => {
+    const user = userEvent.setup();
+    render(<Palette />);
+    usePalette.getState().show();
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});

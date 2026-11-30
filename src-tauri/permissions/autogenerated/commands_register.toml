@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-commands-register"
+description = "Enables the commands_register command without any pre-configured scope."
+commands.allow = ["commands_register"]
+
+[[permission]]
+identifier = "deny-commands-register"
+description = "Denies the commands_register command without any pre-configured scope."
+commands.deny = ["commands_register"]

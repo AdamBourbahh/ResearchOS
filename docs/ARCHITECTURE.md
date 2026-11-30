@@ -87,3 +87,6 @@ core-domain  <-  core-parse  <-  core-storage  <-  core-lab, core-agents, core-l
   composer, token estimator, cache-hit tracking, cost ledger.
 - **P6 Learning & hardening** - FSRS vault from `::recall`/`#derivation`; concept DAG mastery; capsule zip
   with git SHA; startup/RAM profiling against budgets; full suite green.
+- **P7 Mobile & sync (deferred until P1-P6 are done)** - Android/iOS/iPadOS builds (Tauri v2 mobile;
+  no PTY CLI bridges, rescan instead of notify), touch-first responsive UI, built-in sync of workspace
+  files (Git via git2, or peer-to-peer). SQLite cache is never synced; append-only `.jsonl` merges cleanly.

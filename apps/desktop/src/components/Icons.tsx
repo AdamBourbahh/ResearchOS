@@ -1,0 +1,34 @@
+import type { ReactNode } from "react";
+
+function Svg({ children, size = 14 }: { children: ReactNode; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+export const SplitRightIcon = () => (
+  <Svg><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M8 2.5v11" /></Svg>
+);
+export const SplitDownIcon = () => (
+  <Svg><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 8h12" /></Svg>
+);
+export const SidebarIcon = () => (
+  <Svg><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M6 2.5v11" /></Svg>
+);
+export const CloseIcon = () => (
+  <Svg size={12}><path d="M4 4l8 8M12 4l-8 8" /></Svg>
+);
+export const FolderIcon = () => (
+  <Svg><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></Svg>
+);
+export const ChevronIcon = () => (
+  <Svg size={12}><path d="M4 6l4 4 4-4" /></Svg>
+);
+export const SunIcon = () => (
+  <Svg><circle cx="8" cy="8" r="2.6" /><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" /></Svg>
+);
+export const MoonIcon = () => (
+  <Svg><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" /></Svg>
+);
