@@ -4,4 +4,8 @@ import type { NoteId } from "./NoteId";
 /**
  * Full note text for a pane (the editor arrives in Phase 2).
  */
-export type NoteContent = { id: NoteId, title: string, path: string, text: string, };
+export type NoteContent = { id: NoteId, title: string, path: string, text: string, 
+/**
+ * File mtime when read; pass back as `NoteWrite.baseMtime` for conflict detection.
+ */
+mtime: number, };

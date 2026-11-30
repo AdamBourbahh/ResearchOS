@@ -149,6 +149,9 @@ pub struct NoteContent {
     pub title: String,
     pub path: String,
     pub text: String,
+    /// File mtime when read; pass back as `NoteWrite.baseMtime` for conflict detection.
+    #[ts(type = "number")]
+    pub mtime: crate::UnixMillis,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]

@@ -9,6 +9,7 @@ pub mod error;
 pub mod experiment;
 pub mod hypothesis;
 pub mod ids;
+pub mod links;
 pub mod paper;
 pub mod refs;
 pub mod search;
@@ -20,6 +21,10 @@ pub use error::{DomainError, IpcError, IpcErrorCode};
 pub use experiment::{ExperimentRun, HardwareInfo, LogFormat, MetricInfo, ParamValue, RunStatus};
 pub use hypothesis::{Hypothesis, HypothesisStatus, Variable, VariableRole};
 pub use ids::{CiteKey, HypothesisId, NoteId, RunId, SessionId, WorkspaceId};
+pub use links::{
+    Backlink, CompletionItem, CompletionKind, CompletionQuery, GraphData, GraphEdge, GraphNode,
+    GraphNodeKind, GraphScope, LinkKind, NoteCreate, NoteSaved, NoteWrite, UnlinkedMention,
+};
 pub use paper::{Author, Highlight, Paper, Rect};
 pub use refs::EntityRef;
 pub use search::{

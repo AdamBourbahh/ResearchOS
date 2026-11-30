@@ -460,13 +460,16 @@ impl Index {
                 Err(e) => return Err(e.into()),
             }
         };
-        let bytes = match fs::read(self.root.join(&path)) {
-            Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(StorageError::NotFound(format!("note {id} (file gone)")));
+        let abs = self.root.join(&path);
+        let gone = |e: std::io::Error| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                StorageError::NotFound(format!("note {id} (file gone)"))
+            } else {
+                e.into()
             }
-            Err(e) => return Err(e.into()),
         };
+        let bytes = fs::read(&abs).map_err(gone)?;
+        let mtime = mtime_ms(&fs::metadata(&abs).map_err(gone)?);
         let text = String::from_utf8_lossy(&bytes).into_owned();
         let stem = id.as_str().rsplit('/').next().unwrap_or(id.as_str());
         let title = note::title_and_body(stem, &text).0;
@@ -475,6 +478,7 @@ impl Index {
             title,
             path,
             text,
+            mtime,
         })
     }
 
