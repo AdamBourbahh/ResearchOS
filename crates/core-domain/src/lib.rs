@@ -5,6 +5,7 @@
 //! (export dir set in `.cargo/config.toml`).
 
 pub mod agent;
+pub mod agent_hub;
 pub mod error;
 pub mod experiment;
 pub mod hypothesis;
@@ -19,6 +20,11 @@ pub mod sota;
 pub mod workspace;
 
 pub use agent::{AgentProvider, AgentSession, ContextChip, TokenUsage};
+pub use agent_hub::{
+    AgentEvent, AgentSessionCreate, AgentSessionSummary, AgentTranscript, ChatMessage, ChatRole,
+    CliEvent, CliMode, CliSpawn, CliTemplate, ContextEstimate, LedgerRow, LedgerSummary, McpStatus,
+    McpToolInfo, ModelInfo, ModelPrice, ProviderStatus, StopReason,
+};
 pub use error::{DomainError, IpcError, IpcErrorCode};
 pub use experiment::{ExperimentRun, HardwareInfo, LogFormat, MetricInfo, ParamValue, RunStatus};
 pub use hypothesis::{Hypothesis, HypothesisStatus, Variable, VariableRole};
