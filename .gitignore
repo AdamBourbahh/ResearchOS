@@ -1,0 +1,9 @@
+/target/
+node_modules/
+dist/
+*.db
+*.db-wal
+*.db-shm
+.researchos/cache/
+.DS_Store
+# generated TS bindings are committed on purpose (apps/desktop/src/bindings/)

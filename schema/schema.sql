@@ -1,0 +1,213 @@
+-- ResearchOS SQLite cache, schema v1.
+--
+-- This database is a REBUILDABLE CACHE. Plain files in the workspace are the source of
+-- truth (Markdown+YAML, .bib, JSON/CSV/JSONL, .researchos/*.jsonl logs). If
+-- `PRAGMA user_version` differs from core_domain::SCHEMA_VERSION, delete the file and
+-- re-index; never migrate in place.
+--
+-- Location: <workspace>/.researchos/cache/index.db (git-ignored).
+-- Connection pragmas set by core-storage on every open (not persisted):
+--   synchronous=NORMAL, foreign_keys=ON, temp_store=MEMORY, mmap_size=268435456, cache_size=-16000
+
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA user_version = 1;
+
+CREATE TABLE meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- Every indexed file; drives incremental re-indexing from the notify watcher.
+CREATE TABLE files (
+  path     TEXT PRIMARY KEY,                -- workspace-relative, '/'-separated
+  kind     TEXT NOT NULL CHECK (kind IN ('note','bib','pdf','hypothesis','run','sota','other')),
+  mtime_ms INTEGER NOT NULL,
+  size     INTEGER NOT NULL,
+  hash     BLOB                             -- blake3 of content; NULL for large binaries
+) WITHOUT ROWID;
+
+-- Knowledge base --------------------------------------------------------------------------
+
+CREATE TABLE notes (
+  id         TEXT PRIMARY KEY,              -- NoteId (path without extension)
+  path       TEXT NOT NULL UNIQUE REFERENCES files(path) ON DELETE CASCADE,
+  title      TEXT NOT NULL,
+  updated_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+
+-- Outgoing references found by core-parse. dst is a raw link target
+-- (note id, '@citekey', 'hypothesis:H-01', 'run:x', 'sota:name', 'chart:...').
+CREATE TABLE links (
+  src  TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+  dst  TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('wikilink','cite','transclude')),
+  line INTEGER NOT NULL,
+  PRIMARY KEY (src, dst, kind, line)
+) WITHOUT ROWID;
+CREATE INDEX links_dst ON links(dst, kind);   -- backlinks
+
+-- Literature ------------------------------------------------------------------------------
+
+CREATE TABLE papers (
+  cite_key TEXT PRIMARY KEY,
+  title    TEXT NOT NULL,
+  year     INTEGER,
+  venue    TEXT,
+  doi      TEXT,
+  arxiv_id TEXT,
+  pdf_path TEXT,
+  bib_path TEXT NOT NULL,                   -- .bib file the entry came from
+  json     TEXT NOT NULL                    -- full core_domain::Paper
+) WITHOUT ROWID;
+CREATE INDEX papers_doi ON papers(doi) WHERE doi IS NOT NULL;
+CREATE INDEX papers_arxiv ON papers(arxiv_id) WHERE arxiv_id IS NOT NULL;
+
+CREATE TABLE highlights (
+  id       TEXT PRIMARY KEY,
+  cite_key TEXT NOT NULL REFERENCES papers(cite_key) ON DELETE CASCADE,
+  page     INTEGER NOT NULL CHECK (page >= 1),
+  json     TEXT NOT NULL                    -- full core_domain::Highlight
+) WITHOUT ROWID;
+CREATE INDEX highlights_paper ON highlights(cite_key, page);
+
+-- Citation lineage edges (extends / benchmarks / contradicts / cites).
+CREATE TABLE paper_edges (
+  src  TEXT NOT NULL REFERENCES papers(cite_key) ON DELETE CASCADE,
+  dst  TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('cites','extends','benchmarks','contradicts')),
+  PRIMARY KEY (src, dst, kind)
+) WITHOUT ROWID;
+
+CREATE TABLE sota_matrices (
+  name       TEXT PRIMARY KEY,
+  path       TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+  n_rows     INTEGER NOT NULL,
+  n_cols     INTEGER NOT NULL,
+  updated_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+
+-- Lab -------------------------------------------------------------------------------------
+
+CREATE TABLE hypotheses (
+  id         TEXT PRIMARY KEY CHECK (id GLOB 'H-[0-9][0-9]*'),
+  path       TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+  status     TEXT NOT NULL CHECK (status IN ('proposed','testing','supported','refuted','inconclusive')),
+  statement  TEXT NOT NULL,
+  updated_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE runs (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  source_path   TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+  format        TEXT NOT NULL CHECK (format IN ('csv','jsonl','parquet')),
+  status        TEXT NOT NULL CHECK (status IN ('running','completed','failed')),
+  git_sha       TEXT,
+  hypothesis_id TEXT,                       -- soft ref: hypothesis file may be missing
+  started_ms    INTEGER NOT NULL,
+  ended_ms      INTEGER,
+  json          TEXT NOT NULL               -- full core_domain::ExperimentRun
+) WITHOUT ROWID;
+CREATE INDEX runs_hypothesis ON runs(hypothesis_id) WHERE hypothesis_id IS NOT NULL;
+
+CREATE TABLE run_metrics (
+  run_id   TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  metric   TEXT NOT NULL,
+  n_points INTEGER NOT NULL,
+  min      REAL,
+  max      REAL,
+  last     REAL,
+  PRIMARY KEY (run_id, metric)
+) WITHOUT ROWID;
+
+-- Learning --------------------------------------------------------------------------------
+
+-- Review cards from ::recall / #derivation directives. Scheduling state is replayed from
+-- the append-only review log .researchos/srs/reviews.jsonl (source of truth).
+CREATE TABLE cards (
+  id             TEXT PRIMARY KEY,          -- stable hash of (note id, directive anchor)
+  note_id        TEXT NOT NULL,
+  kind           TEXT NOT NULL CHECK (kind IN ('recall','derivation')),
+  front          TEXT NOT NULL,
+  back           TEXT NOT NULL,
+  state          TEXT NOT NULL CHECK (state IN ('new','learning','review','relearning')),
+  stability      REAL NOT NULL DEFAULT 0,
+  difficulty     REAL NOT NULL DEFAULT 0,
+  reps           INTEGER NOT NULL DEFAULT 0,
+  lapses         INTEGER NOT NULL DEFAULT 0,
+  due_ms         INTEGER NOT NULL,
+  last_review_ms INTEGER
+) WITHOUT ROWID;
+CREATE INDEX cards_due ON cards(due_ms);
+
+CREATE TABLE concepts (
+  id      TEXT PRIMARY KEY,
+  title   TEXT NOT NULL,
+  mastery TEXT NOT NULL CHECK (mastery IN ('unseen','learning','derived','mastered'))
+) WITHOUT ROWID;
+
+-- prerequisite edge: src must be learned before dst
+CREATE TABLE concept_edges (
+  src TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+  dst TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+  PRIMARY KEY (src, dst),
+  CHECK (src <> dst)
+) WITHOUT ROWID;
+
+-- Agents ----------------------------------------------------------------------------------
+
+-- Per-request usage, replayed from .researchos/agents/ledger.jsonl.
+CREATE TABLE usage_ledger (
+  id             INTEGER PRIMARY KEY,
+  session_id     TEXT NOT NULL,
+  provider       TEXT NOT NULL,
+  model          TEXT NOT NULL,
+  at_ms          INTEGER NOT NULL,
+  input          INTEGER NOT NULL,
+  output         INTEGER NOT NULL,
+  cache_read     INTEGER NOT NULL,
+  cache_write    INTEGER NOT NULL,
+  cost_micro_usd INTEGER NOT NULL
+);
+CREATE INDEX usage_ledger_at ON usage_ledger(at_ms);
+
+-- Full-text search ------------------------------------------------------------------------
+
+-- One row per searchable entity. The indexer upserts here with
+-- INSERT ... ON CONFLICT(kind, ref_id) DO UPDATE; triggers keep search_fts in sync.
+CREATE TABLE search_docs (
+  id     INTEGER PRIMARY KEY,
+  kind   TEXT NOT NULL CHECK (kind IN ('note','paper','hypothesis','run','sota','command')),
+  ref_id TEXT NOT NULL,
+  title  TEXT NOT NULL,
+  body   TEXT NOT NULL DEFAULT '',
+  UNIQUE (kind, ref_id)
+);
+
+CREATE VIRTUAL TABLE search_fts USING fts5(
+  title,
+  body,
+  content = 'search_docs',
+  content_rowid = 'id',
+  tokenize = 'unicode61 remove_diacritics 2',
+  prefix = '2 3'
+);
+
+CREATE TRIGGER search_docs_ai AFTER INSERT ON search_docs BEGIN
+  INSERT INTO search_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+END;
+
+CREATE TRIGGER search_docs_ad AFTER DELETE ON search_docs BEGIN
+  INSERT INTO search_fts(search_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+END;
+
+CREATE TRIGGER search_docs_au AFTER UPDATE ON search_docs BEGIN
+  INSERT INTO search_fts(search_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+  INSERT INTO search_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+END;
+
+-- Canonical ranked query (title weighted 10x body):
+--   SELECT d.kind, d.ref_id, d.title, bm25(search_fts, 10.0, 1.0) AS score
+--   FROM search_fts JOIN search_docs d ON d.id = search_fts.rowid
+--   WHERE search_fts MATCH ?1 ORDER BY score LIMIT ?2;

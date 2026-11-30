@@ -1,0 +1,32 @@
+//! ResearchOS domain types.
+//!
+//! Pure data + invariants, no I/O. Every type crossing the IPC boundary derives `ts_rs::TS`
+//! and is exported to `apps/desktop/src/bindings/` by `cargo test -p core-domain`
+//! (export dir set in `.cargo/config.toml`).
+
+pub mod agent;
+pub mod error;
+pub mod experiment;
+pub mod hypothesis;
+pub mod ids;
+pub mod paper;
+pub mod refs;
+pub mod sota;
+pub mod workspace;
+
+pub use agent::{AgentProvider, AgentSession, ContextChip, TokenUsage};
+pub use error::{DomainError, IpcError, IpcErrorCode};
+pub use experiment::{ExperimentRun, HardwareInfo, LogFormat, MetricInfo, ParamValue, RunStatus};
+pub use hypothesis::{Hypothesis, HypothesisStatus, Variable, VariableRole};
+pub use ids::{CiteKey, HypothesisId, NoteId, RunId, SessionId, WorkspaceId};
+pub use paper::{Author, Highlight, Paper, Rect};
+pub use refs::EntityRef;
+pub use sota::{CellValue, SotaColumn, SotaColumnType, SotaMatrix, SotaRow};
+pub use workspace::{AgentRules, Workspace, WorkspaceConfig, WorkspaceKind};
+
+/// Milliseconds since the Unix epoch (UTC). Exported to TS as `number` (safe below 2^53).
+pub type UnixMillis = i64;
+
+/// Version of the SQLite cache schema in `schema/schema.sql` (`PRAGMA user_version`).
+/// A mismatch on open means: drop the cache and rebuild from files.
+pub const SCHEMA_VERSION: u32 = 1;
