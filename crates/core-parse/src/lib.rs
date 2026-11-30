@@ -7,6 +7,7 @@
 //!   entries (reported as [`BibError`], parsing continues).
 
 mod bib;
+mod hypothesis;
 mod latex;
 mod note;
 
@@ -14,3 +15,4 @@ pub use bib::{BibError, BibParse, parse_bibtex};
 pub use note::{Heading, ParsedLink, ParsedNote, frontmatter_lines, parse_note};
 
 pub use core_domain::LinkKind;
+pub use hypothesis::parse_hypothesis;

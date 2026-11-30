@@ -3,6 +3,7 @@
 
 mod commands;
 mod knowledge;
+mod lab;
 mod state;
 
 use std::sync::{Arc, OnceLock};
@@ -85,6 +86,14 @@ pub fn run() {
             knowledge::note_create,
             knowledge::note_resolve,
             knowledge::note_write,
+            lab::hypotheses_list,
+            lab::hypothesis_create,
+            lab::hypothesis_read,
+            lab::lab_diff,
+            lab::lab_export_table,
+            lab::lab_run,
+            lab::lab_runs,
+            lab::lab_series,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

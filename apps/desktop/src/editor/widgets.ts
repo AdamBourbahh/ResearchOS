@@ -1,4 +1,4 @@
-import { WidgetType } from "@codemirror/view";
+import { EditorView, WidgetType } from "@codemirror/view";
 import { embedTypeOf } from "../lib/links";
 import { usePanes } from "../stores/panes";
 import { loadEmbed } from "./embeds";
@@ -27,6 +27,9 @@ const EMBED_NOTE: Record<string, string> = {
   sota: "SOTA matrix embed",
   hypothesis: "hypothesis embed",
 };
+const labRoots=new WeakMap<HTMLElement,()=>void>();
+const removed=new WeakSet<HTMLElement>();
+const measurements=new WeakMap<HTMLElement,ResizeObserver>();
 
 export class EmbedWidget extends WidgetType {
   constructor(readonly target: string, readonly rev: number) {
@@ -35,9 +38,22 @@ export class EmbedWidget extends WidgetType {
   eq(o: EmbedWidget): boolean {
     return o.target === this.target && o.rev === this.rev;
   }
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const el = document.createElement("div");
     const kind = embedTypeOf(this.target);
+    if (kind === "chart" || kind === "hypothesis") {
+      el.className="cm-embed cm-embed-lab";
+      el.contentEditable="false";
+      el.textContent="Loading live view…";
+      void import("./labEmbeds").then(({mountLabEmbed})=>{
+        if(removed.has(el))return;
+        el.textContent="";
+        labRoots.set(el,mountLabEmbed(el,this.target));
+        const observer=new ResizeObserver(()=>view.requestMeasure());
+        observer.observe(el);measurements.set(el,observer);
+      },()=>{if(!removed.has(el))el.textContent="Could not load the lab view";});
+      return el;
+    }
     if (kind) {
       el.className = "cm-embed cm-embed-chip";
       const chip = document.createElement("span");
@@ -78,5 +94,10 @@ export class EmbedWidget extends WidgetType {
       },
     );
     return el;
+  }
+  destroy(el: HTMLElement): void {
+    removed.add(el); measurements.get(el)?.disconnect(); measurements.delete(el);
+    const dispose=labRoots.get(el); labRoots.delete(el);
+    if(dispose)queueMicrotask(dispose);
   }
 }

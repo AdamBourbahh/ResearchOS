@@ -50,6 +50,12 @@ export function runCommand(id: string): void {
     case "graph.global":
       if (hasWorkspace) panes.showGraph({ type: "global" });
       break;
+    case "lab.runs":
+      if (hasWorkspace) panes.showLab("runs");
+      break;
+    case "lab.hypotheses":
+      if (hasWorkspace) panes.showLab("hypotheses");
+      break;
     case "graph.local": {
       if (!hasWorkspace) break;
       const note = panes.lastNoteId;

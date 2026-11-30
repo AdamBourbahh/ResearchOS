@@ -1,4 +1,4 @@
--- ResearchOS SQLite cache, schema v2.
+-- ResearchOS SQLite cache, schema v3.
 --
 -- This database is a REBUILDABLE CACHE. Plain files in the workspace are the source of
 -- truth (Markdown+YAML, .bib, JSON/CSV/JSONL, .researchos/*.jsonl logs). If
@@ -11,7 +11,7 @@
 
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 
 CREATE TABLE meta (
   key   TEXT PRIMARY KEY,
@@ -118,6 +118,7 @@ CREATE TABLE hypotheses (
   path       TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
   status     TEXT NOT NULL CHECK (status IN ('proposed','testing','supported','refuted','inconclusive')),
   statement  TEXT NOT NULL,
+  json       TEXT NOT NULL DEFAULT '{}',      -- full core_domain::Hypothesis
   updated_ms INTEGER NOT NULL
 ) WITHOUT ROWID;
 
@@ -131,6 +132,8 @@ CREATE TABLE runs (
   hypothesis_id TEXT,                       -- soft ref: hypothesis file may be missing
   started_ms    INTEGER NOT NULL,
   ended_ms      INTEGER,
+  meta_mtime_ms INTEGER NOT NULL DEFAULT 0,
+  meta_size     INTEGER NOT NULL DEFAULT 0,
   json          TEXT NOT NULL               -- full core_domain::ExperimentRun
 ) WITHOUT ROWID;
 CREATE INDEX runs_hypothesis ON runs(hypothesis_id) WHERE hypothesis_id IS NOT NULL;

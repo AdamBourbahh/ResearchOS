@@ -8,6 +8,8 @@ export interface CommandDef {
 }
 
 export const COMMANDS: readonly CommandDef[] = [
+  { id: "lab.runs", title: "Open experiment ledger", shortcut: null, keywords: ["lab","runs","experiments","chart","diff","latex"] },
+  { id: "lab.hypotheses", title: "Open hypothesis registry", shortcut: null, keywords: ["lab","hypotheses","registry","new","create"] },
   { id: "pane.splitRight", title: "Split pane right", shortcut: "Ctrl+\\", keywords: ["split", "pane", "vertical", "side"] },
   { id: "pane.splitDown", title: "Split pane down", shortcut: "Ctrl+Shift+\\", keywords: ["split", "pane", "horizontal", "below"] },
   { id: "pane.close", title: "Close pane", shortcut: "Ctrl+W", keywords: ["close", "pane", "remove"] },

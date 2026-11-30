@@ -1,7 +1,7 @@
 import type { GraphScope } from "../bindings/GraphScope";
 
 export type SplitDir = "row" | "column";
-export type PaneContent = { kind: "note"; id: string } | { kind: "graph"; scope: GraphScope };
+export type PaneContent = { kind: "note"; id: string } | { kind: "graph"; scope: GraphScope } | { kind: "lab"; tab: "runs" | "hypotheses"; selected: string | null };
 export interface PaneLeaf { type: "leaf"; id: string; content: PaneContent | null }
 export interface PaneSplit { type: "split"; id: string; dir: SplitDir; a: PaneNode; b: PaneNode }
 export type PaneNode = PaneLeaf | PaneSplit;
@@ -99,6 +99,12 @@ export function focusNext(state: PaneState): PaneState {
 
 function setContent(state: PaneState, leafId: string, content: PaneContent | null): PaneState {
   return { ...state, root: mapNode(state.root, (n) => (n.id === leafId && n.type === "leaf" ? { ...n, content } : null)) };
+}
+
+export function openLab(state: PaneState, tab: "runs" | "hypotheses", selected: string | null = null): PaneState {
+  const existing = leaves(state.root).find((l) => l.content?.kind === "lab");
+  const id = existing?.id ?? state.focusedId;
+  return { ...setContent(state,id,{ kind:"lab",tab,selected }), focusedId:id };
 }
 
 export function openNoteInFocused(state: PaneState, noteId: string | null): PaneState {

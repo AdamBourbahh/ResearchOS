@@ -932,7 +932,7 @@ fn two_bib_files_and_ignored_directories() {
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn v1_cache_is_rebuilt_as_v2() {
+fn v1_cache_is_rebuilt_as_current_schema() {
     let dir = tempfile::tempdir().expect("tmp");
     write(dir.path(), "a.md", "# A\n[[b]] with context\n");
     write(
@@ -962,7 +962,6 @@ fn v1_cache_is_rebuilt_as_v2() {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .expect("v");
     assert_eq!(version, core_domain::SCHEMA_VERSION);
-    assert_eq!(version, 2);
     let (dst, key, col, context): (String, String, i64, String) = c
         .query_row("SELECT dst, dst_key, col, context FROM links", [], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))

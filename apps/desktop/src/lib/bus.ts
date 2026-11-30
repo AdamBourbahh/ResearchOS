@@ -1,5 +1,6 @@
 /** Tiny pub/sub for "the workspace data changed" signals shared by the editor, backlinks and graph. */
 export type AppEvent =
+  | { type: "entity"; entity: import("../bindings/EntityRef").EntityRef }
   /** Indexer pass finished; `paths` null = unknown / everything. */
   | { type: "index"; paths: string[] | null }
   /** The editor wrote a note. */

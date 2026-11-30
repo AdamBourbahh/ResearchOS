@@ -174,21 +174,21 @@ fn check_constraints_mirror_domain_enums() {
     .expect("file");
     for (i, s) in HypothesisStatus::ALL.iter().enumerate() {
         c.execute(
-            "INSERT INTO hypotheses VALUES (?1, 'hypotheses/h.md', ?2, 's', 0)",
+            "INSERT INTO hypotheses(id,path,status,statement,updated_ms) VALUES (?1, 'hypotheses/h.md', ?2, 's', 0)",
             params![format!("H-{:02}", i + 1), s.as_str()],
         )
         .expect("every domain status is accepted");
     }
     assert!(
         c.execute(
-            "INSERT INTO hypotheses VALUES ('H-90','hypotheses/h.md','maybe','s',0)",
+            "INSERT INTO hypotheses(id,path,status,statement,updated_ms) VALUES ('H-90','hypotheses/h.md','maybe','s',0)",
             []
         )
         .is_err()
     );
     assert!(
         c.execute(
-            "INSERT INTO hypotheses VALUES ('X-1','hypotheses/h.md','testing','s',0)",
+            "INSERT INTO hypotheses(id,path,status,statement,updated_ms) VALUES ('X-1','hypotheses/h.md','testing','s',0)",
             []
         )
         .is_err()

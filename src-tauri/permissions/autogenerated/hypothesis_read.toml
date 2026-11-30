@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hypothesis-read"
+description = "Enables the hypothesis_read command without any pre-configured scope."
+commands.allow = ["hypothesis_read"]
+
+[[permission]]
+identifier = "deny-hypothesis-read"
+description = "Denies the hypothesis_read command without any pre-configured scope."
+commands.deny = ["hypothesis_read"]

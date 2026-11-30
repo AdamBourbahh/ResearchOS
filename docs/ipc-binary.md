@@ -1,5 +1,11 @@
 # Binary IPC protocol v1 (numeric series)
 
+Implemented in Phase 3 by `core-lab` and `apps/desktop/src/ipc/binary.ts`.
+Run ids and chart semantics are documented in [lab.md](lab.md).
+Requests accept 3..8192 points per series. A band response contains one series
+with id `band`: mean in `y`, population mean ± standard deviation or min/max in
+`lo`/`hi`. Bands use full smoothed curves before down-sampling.
+
 All numeric series (metric curves, EMA-smoothed curves, confidence bands, histograms) cross
 the Rust -> WebView boundary as raw bytes via `tauri::ipc::Response::new(Vec<u8>)`. The UI
 receives an `ArrayBuffer` and creates `Float32Array` views **without copying**. JSON is never

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lab-diff"
+description = "Enables the lab_diff command without any pre-configured scope."
+commands.allow = ["lab_diff"]
+
+[[permission]]
+identifier = "deny-lab-diff"
+description = "Denies the lab_diff command without any pre-configured scope."
+commands.deny = ["lab_diff"]

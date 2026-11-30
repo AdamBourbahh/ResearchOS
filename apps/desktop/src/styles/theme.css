@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+.lab-plot .uplot { color: var(--color-dim); font: 11px var(--font-mono); }
+.lab-plot .u-select { background: color-mix(in srgb, var(--color-accent) 18%, transparent); }
+.lab-plot { user-select: none; }
+.cm-embed-lab { display:block; overflow:hidden; font-family:var(--font-sans); line-height:1.5; }
+
 /* Palette: graphite with an iodine-violet accent. Dark is the default; the light
    theme re-declares the same tokens under [data-theme="light"]. */
 @theme static {

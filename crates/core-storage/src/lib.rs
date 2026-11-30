@@ -13,6 +13,7 @@ pub mod error;
 mod graph;
 pub mod index;
 mod knowledge;
+pub mod lab;
 mod note;
 pub mod registry;
 mod search;

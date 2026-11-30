@@ -22,6 +22,8 @@ export function activateHit(hit: SearchHit): void {
   usePalette.getState().hide();
   if (hit.kind === "command") runCommand(hit.refId);
   else if (hit.kind === "note") void usePanes.getState().openNote(hit.refId);
+  else if (hit.kind === "run") usePanes.getState().showLab("runs",hit.refId);
+  else if (hit.kind === "hypothesis") usePanes.getState().showLab("hypotheses",hit.refId);
   else notify(`${KIND_LABEL[hit.kind]} get a viewer in a later phase.`);
 }
 

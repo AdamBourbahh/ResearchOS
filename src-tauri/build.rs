@@ -22,6 +22,14 @@ fn main() {
             "note_create",
             "note_resolve",
             "note_write",
+            "hypotheses_list",
+            "hypothesis_create",
+            "hypothesis_read",
+            "lab_diff",
+            "lab_export_table",
+            "lab_run",
+            "lab_runs",
+            "lab_series",
         ]));
     if let Err(e) = tauri_build::try_build(attrs) {
         panic!("tauri build failed: {e:#}");

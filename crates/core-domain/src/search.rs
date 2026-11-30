@@ -172,6 +172,9 @@ pub struct IndexStats {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export)]
 pub enum IndexEvent {
+    EntityChanged {
+        entity: crate::EntityRef,
+    },
     ScanStarted,
     ScanProgress {
         done: u32,

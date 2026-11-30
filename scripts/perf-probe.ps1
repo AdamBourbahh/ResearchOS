@@ -28,8 +28,8 @@ $env:RESEARCHOS_EXIT_AFTER_READY = "1"
 $times = @()
 for ($r = 1; $r -le $Runs; $r++) {
   $err = Join-Path $tmp "start-$r.txt"
-  $p = if ($argList) { Start-Process $Exe -ArgumentList $argList -PassThru -RedirectStandardError $err }
-       else { Start-Process $Exe -PassThru -RedirectStandardError $err }
+  $p = if ($argList) { Start-Process $Exe -ArgumentList $argList -WindowStyle Hidden -PassThru -RedirectStandardError $err }
+       else { Start-Process $Exe -WindowStyle Hidden -PassThru -RedirectStandardError $err }
   if (-not $p.WaitForExit(20000)) { $p.Kill(); throw "run $r did not report first paint within 20 s" }
   $line = Select-String -Path $err -Pattern 'first paint reported after ([\d.]+) ms' | Select-Object -Last 1
   if (-not $line) { throw "run ${r}: no first-paint line in $err" }
@@ -40,7 +40,7 @@ $sorted = $times | Sort-Object
 "cold start ms: runs=[{0}] median={1:N1} max={2:N1}" -f (($times | ForEach-Object { "{0:N1}" -f $_ }) -join ", "), $sorted[[int][math]::Floor($sorted.Count / 2)], $sorted[-1]
 
 # 2. Idle RAM.
-$p = if ($argList) { Start-Process $Exe -ArgumentList $argList -PassThru } else { Start-Process $Exe -PassThru }
+$p = if ($argList) { Start-Process $Exe -ArgumentList $argList -WindowStyle Hidden -PassThru } else { Start-Process $Exe -WindowStyle Hidden -PassThru }
 Start-Sleep -Seconds $IdleSeconds
 $procs = Get-Tree $p.Id | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }
 $ws = ($procs | Measure-Object WorkingSet64 -Sum).Sum / 1MB

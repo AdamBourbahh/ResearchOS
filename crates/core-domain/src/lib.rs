@@ -9,6 +9,7 @@ pub mod error;
 pub mod experiment;
 pub mod hypothesis;
 pub mod ids;
+pub mod lab;
 pub mod links;
 pub mod paper;
 pub mod refs;
@@ -21,6 +22,7 @@ pub use error::{DomainError, IpcError, IpcErrorCode};
 pub use experiment::{ExperimentRun, HardwareInfo, LogFormat, MetricInfo, ParamValue, RunStatus};
 pub use hypothesis::{Hypothesis, HypothesisStatus, Variable, VariableRole};
 pub use ids::{CiteKey, HypothesisId, NoteId, RunId, SessionId, WorkspaceId};
+pub use lab::{BandMode, RunDiff, RunDifference, RunPage, RunQuery, SeriesRequest};
 pub use links::{
     Backlink, CompletionItem, CompletionKind, CompletionQuery, GraphData, GraphEdge, GraphNode,
     GraphNodeKind, GraphScope, LinkKind, NoteCreate, NoteSaved, NoteWrite, UnlinkedMention,
@@ -41,4 +43,4 @@ pub type UnixMillis = i64;
 
 /// Version of the SQLite cache schema in `schema/schema.sql` (`PRAGMA user_version`).
 /// A mismatch on open means: drop the cache and rebuild from files.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;

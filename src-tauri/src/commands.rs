@@ -44,7 +44,7 @@ pub(crate) fn activate(state: &AppState, workspace: Workspace) -> Cmd<Workspace>
     // Drop the previous workspace first so its watcher stops before the new one starts.
     state.active.write().take();
     let active = Active::start(workspace.clone(), commands, state.sink.clone())?;
-    *state.active.write() = Some(active);
+    state.install_active(active);
     state.registry.lock().touch(&workspace)?;
     Ok(workspace)
 }
@@ -138,10 +138,7 @@ pub async fn workspace_events(state: AppStateRef<'_>, on_event: Channel<IndexEve
 
 #[tauri::command]
 pub async fn commands_register(state: AppStateRef<'_>, commands: Vec<CommandEntry>) -> Cmd<()> {
-    if let Some(a) = state.active.read().as_ref() {
-        a.index.set_commands(commands.clone());
-    }
-    *state.commands.lock() = commands;
+    state.register_commands(commands);
     Ok(())
 }
 

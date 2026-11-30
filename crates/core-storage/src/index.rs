@@ -50,6 +50,9 @@ pub(crate) enum FileKind {
 }
 
 pub(crate) fn file_kind(rel: &str) -> Option<FileKind> {
+    if rel.starts_with("hypotheses/") {
+        return None;
+    }
     if note::id_for_rel(rel).is_some() {
         Some(FileKind::Note)
     } else if bib::is_bib(rel) {
@@ -136,7 +139,7 @@ pub struct Index {
     pub(crate) root: PathBuf,
     /// Root as a `/`-separated string without trailing slash (for prefix matching).
     root_norm: String,
-    writer: Mutex<Connection>,
+    pub(crate) writer: Mutex<Connection>,
     pub(crate) reader: Mutex<Connection>,
     pub(crate) titles: RwLock<TitleCache>,
     pub(crate) papers: RwLock<Vec<PaperEntry>>,

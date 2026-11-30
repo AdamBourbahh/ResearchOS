@@ -28,6 +28,7 @@
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "react-resizable-panels": "4.27.0",
+    "uplot": "1.6.32",
     "zustand": "5.1.0"
   },
   "devDependencies": {

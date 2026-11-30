@@ -1,38 +1,38 @@
 # STATE - ResearchOS
 
-Phase: **2 complete - awaiting review** (2026-11-30)
-Schema: v2 (`schema/schema.sql`, `SCHEMA_VERSION = 2`) | IPC binary: v1 (spec only)
+Phase: **3 complete - awaiting review** (2026-11-30)
+Schema: v3 (`schema/schema.sql`, `SCHEMA_VERSION = 3`) | IPC binary: v1 (implemented)
 
 ## Done
-- P0: toolchain, skills, agents, core-domain + ts-rs bindings, schema, docs.
-- P1: core-storage (workspaces, registry, WAL cache, watcher, FTS5+fuzzy search), Tauri 2.12
-  shell (12 cmds), UI shell (welcome, note list, split panes, Ctrl+K palette).
-- P2 `crates/core-parse`: pulldown-cmark note parser (frontmatter title/aliases/tags,
-  wikilinks/#heading/|alias, transclusions, citations; skips code+math), BibTeX parser.
-- P2 core-storage: links/note_keys/tags tables, .bib -> papers, resolve, backlinks, unlinked
-  mentions, completion (notes, papers), note write (mtime conflict, atomic) / create,
-  graph with Rust force layout (components packed), 5k-node cap.
-- P2 Tauri: +7 cmds (note_write/create/resolve, links_backlinks/unlinked, complete_links,
-  graph_query), per-command capabilities.
-- P2 UI: CodeMirror 6 editor (KaTeX, link/cite/embed tokens, transclusion embeds, [[ / [@
-  completion, autosave + conflict banner, CRLF preserved, frontmatter block, vim toggle),
-  backlinks panel, Canvas graph pane (global/local), new-note prompt.
-- Real-app E2E harness `scripts/e2e/` (11 checks incl. byte-exact saves) - all PASS.
+- P0-P2: domain/bindings/schema; workspace registry, WAL/FTS5+fuzzy index and watcher;
+  Tauri shell, split panes, palette; Markdown/BibTeX parser, CodeMirror/KaTeX editor,
+  autosave/conflicts/CRLF/Vim, links/completion/backlinks, Canvas knowledge graph.
+- P3 `core-lab`: safe mmap snapshots + rayon CSV/TSV/JSONL/NDJSON ingestion; optional
+  projected Arrow/Parquet (enabled in app); numeric columns, gaps, precise relative time.
+- P3 compute: LTTB <=8192, EMA, full-curve std/minmax bands, ROS1 binary encoder;
+  zero-copy TS decoder, bounded sample cache; cancellable workspace scans/watcher.
+- P3 storage: runs/run_metrics and hypothesis registry, metadata sidecars, incremental
+  updates/deletions, cache rebuild, searchable IDs/frontmatter, run diff, LaTeX export.
+- P3 UI: experiment ledger, hypothesis creation/registry, uPlot eight-run charts,
+  zoom/pan/resampling, matching legends, live chart/hypothesis embeds; +8 IPC commands.
+- Fixed palette registration during workspace open, FTS kinds before LIMIT,
+  nested hypothesis identity collisions, startup lab counts and time-offset cache keys.
+- Verification: Rust 253, UI 151, real-app P3 E2E 17 PASS (incl. byte-exact embed saves);
+  fmt/clippy/tsc/build/frozen installs/binding drift PASS. Usage: `docs/lab.md`.
 
 ## Measured (release, this PC)
-- Search 50k notes p95 4.7 ms (<15) PASS | graph 5k nodes/15k edges 90 ms | backlinks 0.3 ms
-- Cold start median 378 ms, max 422 ms (<400) PASS on median
-- Idle RAM 179 MB private total (<120) FAIL - budget kept by owner, reduction deferred.
+- CSV 1M rows/3 cols median 37.2 ms, max 47.9 ms (<300) PASS.
+- Charts: 8 x 1M sources, actual redraws 145.0 FPS; renderer CPU 1.59 ms/frame PASS.
+- Search 50k notes p95 5.59 ms (<15) PASS; cold start median 341.1 ms, max 389.0 ms PASS.
+- Idle RAM 183.6 MB private total (<120) FAIL; existing owner-deferred exception (app 6.9 MB).
 
 ## Open issues
 - Superpowers plugin not installed (needs `claude` CLI).
-- Search `kinds` filter applied after FTS LIMIT 100; revisit when more kinds are indexed.
 - Tauri pinned to 2.12.x until tauri-plugin-dialog supports gtk 0.19.
-- Deleted-on-disk notes: editor keeps the buffer (no delete signal in IndexEvent).
-- NoteEditor chunk 205 KB gz (lang-markdown pulls HTML/CSS/JS parsers).
+- Deleted-on-disk notes: editor keeps the buffer (no note-delete signal in IndexEvent).
+- NoteEditor chunk 206 KB gz (lang-markdown pulls HTML/CSS/JS parsers).
 
-## Next: Phase 3 entry point
-1. `crates/core-lab`: memmap2+rayon CSV/JSONL/Parquet ingest, LTTB, EMA, bands, binary encoder
-   per `docs/ipc-binary.md`; experiments watcher; runs/run_metrics tables.
-2. Hypothesis registry (hypotheses/*.md frontmatter) + experiment ledger + run diff.
-3. uPlot multi-run charts; live `![[chart:..]]` / `![[hypothesis:..]]` embeds; LaTeX table export.
+## Next: Phase 4 entry point (after review)
+1. arXiv/DOI/BibTeX/PDF import; background PDF text extraction/indexing.
+2. pdf.js reader with anchored highlights and file sidecars.
+3. Virtualized typed SOTA matrix, LaTeX export/live embeds, citation graph.

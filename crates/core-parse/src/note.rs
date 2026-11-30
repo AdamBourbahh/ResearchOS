@@ -52,7 +52,7 @@ pub struct ParsedNote {
 // ---------------------------------------------------------------------------------------
 
 /// `(frontmatter text, byte offset where the body starts)`; `(None, 0)` when absent/unclosed.
-fn split_frontmatter(text: &str) -> (Option<&str>, usize) {
+pub(crate) fn split_frontmatter(text: &str) -> (Option<&str>, usize) {
     let mut lines = text.split_inclusive('\n');
     let mut offset = match lines.next() {
         Some(first) if first.trim_end() == "---" => first.len(),

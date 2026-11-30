@@ -5,6 +5,7 @@ import { embedTypeOf, splitTarget, type LinkToken } from "./links";
 import { usePanes } from "../stores/panes";
 import { notify, reportError } from "../stores/toast";
 import { useWorkspace } from "../stores/workspace";
+import { chartRequest } from "./labEmbed";
 
 const EMBED_LABEL = { chart: "Chart", sota: "SOTA matrix", hypothesis: "Hypothesis" } as const;
 
@@ -35,6 +36,8 @@ export async function followLink(tok: Pick<LinkToken, "kind" | "target">): Promi
     return;
   }
   const embed = embedTypeOf(tok.target);
+  if(embed==="hypothesis") {usePanes.getState().showLab("hypotheses",tok.target.slice(tok.target.indexOf(":")+1).split("|")[0]!.trim());return;}
+  if(embed==="chart") {try {const request=chartRequest(tok.target);usePanes.getState().showLab("runs",request.runIds[0]);}catch(e){reportError(e);}return;}
   if (embed) {
     notify(`${EMBED_LABEL[embed]} embeds get a live view in a later phase`);
     return;

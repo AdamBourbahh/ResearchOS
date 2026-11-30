@@ -38,8 +38,10 @@ impl EventSink {
 pub struct Active {
     pub workspace: Workspace,
     pub index: Arc<Index>,
+    pub lab: Arc<core_lab::Lab>,
     pub scanning: Arc<AtomicBool>,
     _watcher: WorkspaceWatcher,
+    _lab_watcher: core_lab::LabWatcher,
 }
 
 impl std::fmt::Debug for Active {
@@ -62,6 +64,9 @@ impl Active {
         let root = Path::new(&workspace.root).to_path_buf();
         let index = Arc::new(Index::open(&root)?);
         index.set_commands(commands);
+        let lab = Arc::new(core_lab::Lab::new(&root, Arc::clone(&index))?);
+        let lab_sink = sink.clone();
+        let lab_watcher = core_lab::LabWatcher::start(Arc::clone(&lab), move |e| lab_sink.emit(e))?;
 
         let watch_sink = sink.clone();
         let watcher =
@@ -69,14 +74,44 @@ impl Active {
 
         let scanning = Arc::new(AtomicBool::new(true));
         let (scan_index, scan_flag) = (Arc::clone(&index), Arc::clone(&scanning));
+        let scan_lab = Arc::clone(&lab);
         std::thread::Builder::new()
             .name("ros-full-scan".into())
             .spawn(move || {
+                let started = std::time::Instant::now();
                 sink.emit(IndexEvent::ScanStarted);
-                let result = scan_index.full_scan(&mut |done, total| {
+                let mut result = scan_index.full_scan(&mut |done, total| {
                     sink.emit(IndexEvent::ScanProgress { done, total })
                 });
+                match scan_lab.scan(&[], &mut |done, total| {
+                    sink.emit(IndexEvent::ScanProgress { done, total })
+                }) {
+                    Ok(out) => {
+                        if let Ok(stats) = result.as_mut() {
+                            stats.indexed = stats.indexed.saturating_add(out.indexed);
+                            stats.removed = stats.removed.saturating_add(out.removed);
+                        }
+                        for entity in out.changed {
+                            sink.emit(IndexEvent::EntityChanged { entity });
+                        }
+                        for message in out.errors {
+                            sink.emit(IndexEvent::Error { message });
+                        }
+                    }
+                    Err(core_lab::LabError::Cancelled) => {}
+                    Err(e) => sink.emit(IndexEvent::Error {
+                        message: e.to_string(),
+                    }),
+                }
                 scan_flag.store(false, Ordering::Release);
+                if let Ok(stats) = result.as_mut() {
+                    if let Ok(current) = scan_index.stats() {
+                        stats.files = current.files;
+                        stats.notes = current.notes;
+                    }
+                    stats.elapsed_ms =
+                        u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+                }
                 match result {
                     Ok(stats) => sink.emit(IndexEvent::ScanFinished { stats }),
                     Err(e) => sink.emit(IndexEvent::Error {
@@ -91,8 +126,10 @@ impl Active {
         Ok(Self {
             workspace,
             index,
+            lab,
             scanning,
             _watcher: watcher,
+            _lab_watcher: lab_watcher,
         })
     }
 }
@@ -108,6 +145,21 @@ pub struct AppState {
 }
 
 impl AppState {
+    // Both paths acquire active -> commands, atomically syncing registrations that
+    // arrive while Active::start is opening a new workspace off the main thread.
+    pub fn install_active(&self, active: Active) {
+        let mut slot = self.active.write();
+        active.index.set_commands(self.commands.lock().clone());
+        *slot = Some(active);
+    }
+    pub fn register_commands(&self, commands: Vec<CommandEntry>) {
+        let active = self.active.read();
+        let mut registered = self.commands.lock();
+        *registered = commands.clone();
+        if let Some(a) = active.as_ref() {
+            a.index.set_commands(commands);
+        }
+    }
     pub fn new(registry: Registry) -> Self {
         Self {
             registry: Mutex::new(registry),
@@ -134,5 +186,48 @@ impl AppState {
             .as_ref()
             .map(|a| Arc::clone(&a.index))
             .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
+    }
+    pub fn lab(&self) -> Result<Arc<core_lab::Lab>, IpcError> {
+        self.active
+            .read()
+            .as_ref()
+            .map(|a| Arc::clone(&a.lab))
+            .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn command_registration_during_workspace_open_is_retained() {
+        let dir = tempfile::tempdir().expect("temp");
+        let registry = Registry::load(&dir.path().join("registry.json")).expect("registry");
+        let state = AppState::new(registry);
+        let ws = core_storage::create_workspace(
+            &dir.path().join("ws"),
+            "Lab",
+            core_domain::WorkspaceKind::Research,
+        )
+        .expect("workspace");
+        let active = Active::start(ws, Vec::new(), state.sink.clone())
+            .expect("active with old registration snapshot");
+        state.register_commands(vec![CommandEntry {
+            id: "lab.runs".into(),
+            title: "Open experiment ledger".into(),
+            keywords: vec!["lab".into()],
+            shortcut: None,
+        }]);
+        state.install_active(active);
+        let hits = state
+            .index()
+            .expect("index")
+            .search(&core_domain::SearchQuery {
+                text: "Open experiment ledger".into(),
+                limit: 10,
+                kinds: vec![core_domain::SearchKind::Command],
+            })
+            .expect("search");
+        assert_eq!(hits[0].ref_id, "lab.runs");
     }
 }

@@ -129,6 +129,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     handleIndexEvent: (e) => {
       const now = Date.now();
       switch (e.type) {
+        case "entityChanged":
+          set({ indexer: { ...get().indexer, phase: "idle", last: "Lab updated", lastAt: now } });
+          emitApp({ type: "entity", entity: e.entity });
+          break;
         case "scanStarted":
           set({ indexer: { ...get().indexer, phase: "scanning", done: 0, total: 0, error: null } });
           break;

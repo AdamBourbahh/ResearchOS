@@ -96,7 +96,10 @@ impl Index {
         let mut merged: HashMap<Key, Candidate> = HashMap::new();
         let (fts_res, ()) = rayon::join(
             || {
-                if q.wants(SearchKind::Note) || q.wants(SearchKind::Paper) {
+                if SearchKind::ALL
+                    .into_iter()
+                    .any(|k| k != SearchKind::Command && q.wants(k))
+                {
                     self.collect_fts(text, q, &mut fts_map)
                 } else {
                     Ok(())
@@ -215,9 +218,9 @@ impl Index {
         // Title-only pass first: cheap even for very common prefixes. When it already fills
         // the candidate list, body-only matches are skipped (they cannot outrank it by much
         // and ranking every body match of a stop-word-like prefix blows the latency budget).
-        let mut rows = Self::run_fts(&reader, &format!("{{title}} : ({title_expr})"))?;
+        let mut rows = Self::run_fts(&reader, &format!("{{title}} : ({title_expr})"), q)?;
         if rows.len() < CANDIDATES {
-            rows = Self::run_fts(&reader, &body_expr)?;
+            rows = Self::run_fts(&reader, &body_expr, q)?;
         }
         for (kind, ref_id, title, bm25, snippet) in rows {
             let Ok(kind) = kind.parse::<SearchKind>() else {
@@ -235,14 +238,20 @@ impl Index {
         Ok(())
     }
 
-    fn run_fts(reader: &rusqlite::Connection, expr: &str) -> Result<Vec<FtsRow>> {
+    fn run_fts(reader: &rusqlite::Connection, expr: &str, q: &SearchQuery) -> Result<Vec<FtsRow>> {
+        let kinds = q
+            .kinds
+            .iter()
+            .map(|k| k.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
         let mut stmt = reader.prepare_cached(
             "SELECT d.kind, d.ref_id, d.title, bm25(search_fts, 10.0, 1.0),
                     snippet(search_fts, 1, '', '', '…', 10)
              FROM search_fts JOIN search_docs d ON d.id = search_fts.rowid
-             WHERE search_fts MATCH ?1 ORDER BY 4 LIMIT ?2",
+             WHERE search_fts MATCH ?1 AND (?3='' OR instr(',' || ?3 || ',', ',' || d.kind || ',')>0) ORDER BY 4 LIMIT ?2",
         )?;
-        let rows = stmt.query_map(params![expr, CANDIDATES as i64], |r| {
+        let rows = stmt.query_map(params![expr, CANDIDATES as i64, kinds], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,

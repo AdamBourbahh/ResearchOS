@@ -24,6 +24,14 @@
     "allow-links-unlinked",
     "allow-note-create",
     "allow-note-resolve",
-    "allow-note-write"
+    "allow-note-write",
+    "allow-hypotheses-list",
+    "allow-hypothesis-create",
+    "allow-hypothesis-read",
+    "allow-lab-diff",
+    "allow-lab-export-table",
+    "allow-lab-run",
+    "allow-lab-runs",
+    "allow-lab-series"
   ]
 }

@@ -1,0 +1,38 @@
+[package]
+name = "core-lab"
+description = "ResearchOS experiment ingestion, series processing and lab registry."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema", "dep:arrow-cast"]
+
+[dependencies]
+core-domain = { path = "../core-domain" }
+core-parse = { path = "../core-parse" }
+core-storage = { path = "../core-storage" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rayon.workspace = true
+parking_lot.workspace = true
+walkdir.workspace = true
+notify.workspace = true
+notify-debouncer-full.workspace = true
+memmap2 = "0.9.12"
+tempfile.workspace = true
+fast-float2 = "0.2.4"
+parquet = { version = "60.2.0", optional = true, default-features = false, features = ["arrow", "snap", "flate2-zlib-rs", "lz4", "zstd"] }
+arrow-array = { version = "60.2.0", optional = true }
+arrow-schema = { version = "60.2.0", optional = true }
+arrow-cast = { version = "60.2.0", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
