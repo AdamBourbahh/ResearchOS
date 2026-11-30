@@ -14,6 +14,7 @@ import {
   sotaPage,
 } from "../../ipc/literature";
 import { usePanes } from "../../stores/panes";
+import { useAgentContext } from "../../stores/agentContext";
 import { notify } from "../../stores/toast";
 import {
   Alert,
@@ -283,6 +284,13 @@ function Matrix({
           </button>
         )}
         <div className="ml-auto flex flex-wrap gap-2">
+          <button
+            className={button}
+            disabled={!value}
+            onClick={() => useAgentContext.getState().pin({ target: { type: "sota", matrix: id }, label: value?.name ?? id, estTokens: 0 })}
+          >
+            Pin to agent
+          </button>
           <button
             className={button}
             onClick={() => void copy(`![[sota:${id}]]`, "Matrix embed copied")}

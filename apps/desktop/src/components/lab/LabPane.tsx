@@ -15,6 +15,7 @@ import {
 import { toIpcError } from "../../ipc/core";
 import { subscribeApp } from "../../lib/bus";
 import { usePanes } from "../../stores/panes";
+import { useAgentContext } from "../../stores/agentContext";
 import { LabChart } from "./LabChart";
 import { HypothesisView } from "./HypothesisView";
 
@@ -232,7 +233,8 @@ function Runs({ selected }: { selected: string | null }) {
               <th className="py-1">Run</th>
               <th>Status</th>
               <th>Hypothesis</th>
-              <th className="pr-3 text-right">Metrics</th>
+              <th className="text-right">Metrics</th>
+              <th className="w-8 pr-3" />
             </tr>
           </thead>
           <tbody>
@@ -278,8 +280,19 @@ function Runs({ selected }: { selected: string | null }) {
                     {r.hypothesis ?? "—"}
                   </button>
                 </td>
-                <td className="pr-3 text-right font-mono tabular-nums text-dim">
+                <td className="text-right font-mono tabular-nums text-dim">
                   {r.metrics.length}
+                </td>
+                <td className="pr-3 text-right">
+                  <button
+                    type="button"
+                    aria-label={`Pin ${r.name} to agent context`}
+                    title="Pin to agent context"
+                    className="rounded border border-line-strong px-1.5 text-2xs text-dim hover:bg-hover"
+                    onClick={() => useAgentContext.getState().pin({ target: { type: "run", id: r.id }, label: r.name, estTokens: 0 })}
+                  >
+                    Pin
+                  </button>
                 </td>
               </tr>
             ))}

@@ -52,3 +52,7 @@ describe("keymap", () => {
     for (const id of ["pane.toggleBacklinks", "note.new", "graph.global", "graph.local", "editor.toggleVim"]) expect(ids).toContain(id);
   });
 });
+
+it("binds Ctrl+Shift+A to the agent hub", () => {
+  expect(resolveCommand(ev({ key: "A", ctrlKey: true, shiftKey: true }))).toBe("agent.open");
+});

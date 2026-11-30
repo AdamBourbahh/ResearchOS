@@ -13,6 +13,7 @@ vi.mock("../ipc/workspace", () => ({
   commandsRegister: vi.fn(), appReady: vi.fn(),
 }));
 
+import { useAgentContext } from "../stores/agentContext";
 import { usePalette } from "../stores/palette";
 import { usePanes } from "../stores/panes";
 import { useTheme } from "../stores/theme";
@@ -31,6 +32,26 @@ describe("Palette", () => {
     usePalette.setState({ open: false, query: "", hits: [], selected: 0 });
     usePanes.getState().reset();
     useTheme.setState({ theme: "dark" });
+    useAgentContext.setState({ chips: [] });
+  });
+
+  it("Ctrl+Enter pins the selected result to the agent context and keeps the palette open", async () => {
+    const user = userEvent.setup();
+    render(<Palette />);
+    usePalette.getState().show();
+    await screen.findByText("Commands");
+    await user.keyboard("{ArrowDown}{Control>}{Enter}{/Control}");
+    expect(useAgentContext.getState().chips).toEqual([{ target: { type: "note", id: "lab/beta" }, label: "Beta", estTokens: 0 }]);
+    expect(usePalette.getState().open).toBe(true);
+  });
+
+  it("the row pin button pins notes but commands have none", async () => {
+    const user = userEvent.setup();
+    render(<Palette />);
+    usePalette.getState().show();
+    await user.click(await screen.findByRole("button", { name: "Pin Alpha notes to agent context" }));
+    expect(useAgentContext.getState().chips.map((c) => c.label)).toEqual(["Alpha notes"]);
+    expect(screen.queryByRole("button", { name: /Pin Toggle light/ })).toBeNull();
   });
 
   it("opens, groups results by kind and highlights title matches", async () => {

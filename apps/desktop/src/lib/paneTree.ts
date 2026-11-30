@@ -6,7 +6,15 @@ export type LiteratureView =
   | { type: "paper"; key: string; page?: number; highlight?: string }
   | { type: "sota"; id?: string; row?: string; column?: string }
   | { type: "citations"; paper?: string };
-export type PaneContent = { kind: "note"; id: string } | { kind: "graph"; scope: GraphScope } | { kind: "lab"; tab: "runs" | "hypotheses"; selected: string | null } | { kind: "literature"; view: LiteratureView };
+export type AgentTab = "chat" | "ledger" | "mcp";
+export type PaneContent =
+  | { kind: "note"; id: string }
+  | { kind: "graph"; scope: GraphScope }
+  | { kind: "lab"; tab: "runs" | "hypotheses"; selected: string | null }
+  | { kind: "literature"; view: LiteratureView }
+  | { kind: "agent"; tab: AgentTab }
+  /** A CLI agent terminal; `templateId` null shows the template chooser. */
+  | { kind: "cli"; templateId: string | null };
 export interface PaneLeaf { type: "leaf"; id: string; content: PaneContent | null }
 export interface PaneSplit { type: "split"; id: string; dir: SplitDir; a: PaneNode; b: PaneNode }
 export type PaneNode = PaneLeaf | PaneSplit;
@@ -121,6 +129,29 @@ export function openLab(state: PaneState, tab: "runs" | "hypotheses", selected: 
   const existing = leaves(state.root).find((l) => l.content?.kind === "lab");
   const id = existing?.id ?? state.focusedId;
   return { ...setContent(state,id,{ kind:"lab",tab,selected }), focusedId:id };
+}
+
+/** Reuse the agent hub pane if one exists, else show it beside the focused content. */
+export function openAgent(state: PaneState, tab: AgentTab): PaneState {
+  const existing = leaves(state.root).find((l) => l.content?.kind === "agent");
+  if (existing) return { ...setContent(state, existing.id, { kind: "agent", tab }), focusedId: existing.id };
+  return openBeside(state, { kind: "agent", tab });
+}
+
+export function openCli(state: PaneState, templateId: string | null): PaneState {
+  const existing = leaves(state.root).find((l) => l.content?.kind === "cli");
+  if (existing) return { ...setContent(state, existing.id, { kind: "cli", templateId }), focusedId: existing.id };
+  return openBeside(state, { kind: "cli", templateId });
+}
+
+/** Show `content` in a new pane beside a non-empty focused pane, else in the focused pane itself. */
+function openBeside(state: PaneState, content: PaneContent): PaneState {
+  const cur = focusedLeaf(state);
+  if (!cur || cur.content === null || leaves(state.root).length >= MAX_PANES) {
+    return track(setContent(state, state.focusedId, content));
+  }
+  const split = splitFocused(state, "row");
+  return track(setContent(split, split.focusedId, content));
 }
 
 export function openNoteInFocused(state: PaneState, noteId: string | null): PaneState {

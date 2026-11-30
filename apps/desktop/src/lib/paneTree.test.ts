@@ -136,3 +136,19 @@ describe("paneTree", () => {
 function findContent(s: ReturnType<typeof initialPaneState>, id: string) {
   return leaves(s.root).find((l) => l.id === id)?.content;
 }
+
+describe("agent and cli panes", () => {
+  it("opens the hub beside a note, then reuses the same pane for tab changes", async () => {
+    const { initialPaneState, openNoteInFocused, openAgent, openCli, leaves } = await import("./paneTree");
+    let s = openNoteInFocused(initialPaneState(), "a");
+    s = openAgent(s, "chat");
+    expect(leaves(s.root).map((l) => l.content?.kind)).toEqual(["note", "agent"]);
+    s = openAgent(s, "ledger");
+    expect(leaves(s.root)).toHaveLength(2);
+    expect(leaves(s.root)[1]?.content).toEqual({ kind: "agent", tab: "ledger" });
+    s = openCli(s, "claude");
+    expect(leaves(s.root).map((l) => l.content?.kind)).toEqual(["note", "agent", "cli"]);
+    s = openCli(s, null);
+    expect(leaves(s.root)).toHaveLength(3);
+  });
+});

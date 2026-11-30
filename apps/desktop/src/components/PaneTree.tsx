@@ -8,12 +8,15 @@ import { useDocStatus } from "../stores/docStatus";
 import { usePanes } from "../stores/panes";
 import { useUi } from "../stores/ui";
 import { Backlinks } from "./Backlinks";
-import { BacklinksIcon, CloseIcon, FitIcon } from "./Icons";
+import { useAgentContext } from "../stores/agentContext";
+import { BacklinksIcon, CloseIcon, FitIcon, PinIcon } from "./Icons";
 
 const NoteEditor = lazy(() => import("./NoteEditor"));
 const GraphPane = lazy(() => import("./GraphPane"));
 const LabPane = lazy(() => import("./lab/LabPane"));
 const LiteraturePane = lazy(() => import("./literature/LiteraturePane"));
+const AgentPane = lazy(() => import("./agent/AgentPane"));
+const CliPane = lazy(() => import("./agent/CliPane"));
 
 export function PaneTree() {
   const root = usePanes((s) => s.root);
@@ -59,7 +62,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
   const close = usePanes((s) => s.close);
 
   const title =
-    content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
+    content?.kind === "agent" ? "Agent Hub" : content?.kind === "cli" ? "CLI agent" : content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
       ? content.scope.type === "global"
         ? "Graph"
         : `Graph · ${graphNote?.title ?? content.scope.note}`
@@ -67,7 +70,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
 
   return (
     <section
-      aria-label={content?.kind === "literature" ? "Pane: literature" : content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
+      aria-label={content?.kind === "agent" ? "Pane: agent hub" : content?.kind === "cli" ? "Pane: CLI agent" : content?.kind === "literature" ? "Pane: literature" : content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
       data-focused={focused}
       onMouseDownCapture={() => focus(leaf.id)}
       onFocusCapture={() => focus(leaf.id)}
@@ -96,6 +99,17 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
           {note && (
             <button
               type="button"
+              aria-label="Pin note to agent context"
+              title="Pin to agent context"
+              className={headBtn}
+              onClick={() => useAgentContext.getState().pin({ target: { type: "note", id: note.id }, label: note.title, estTokens: 0 })}
+            >
+              <PinIcon />
+            </button>
+          )}
+          {note && (
+            <button
+              type="button"
               aria-label="Toggle backlinks"
               aria-pressed={backlinks}
               title={`Backlinks (${formatShortcut("Ctrl+Shift+B")})`}
@@ -113,7 +127,11 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-hidden">
-        {content?.kind === "literature" ? (
+        {content?.kind === "agent" ? (
+          <Suspense fallback={<Loading />}><AgentPane tab={content.tab} /></Suspense>
+        ) : content?.kind === "cli" ? (
+          <Suspense fallback={<Loading />}><CliPane templateId={content.templateId} /></Suspense>
+        ) : content?.kind === "literature" ? (
           <Suspense fallback={<Loading />}><LiteraturePane view={content.view} /></Suspense>
         ) : content?.kind === "lab" ? (
           <Suspense fallback={<Loading />}><LabPane tab={content.tab} selected={content.selected} /></Suspense>

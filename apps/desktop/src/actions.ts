@@ -4,6 +4,9 @@ import { pickFolder } from "./ipc/workspace";
 import { useEditorPrefs } from "./stores/editorPrefs";
 import { usePalette } from "./stores/palette";
 import { usePanes } from "./stores/panes";
+import { useAgent } from "./stores/agent";
+import { useAgentContext } from "./stores/agentContext";
+import { currentChip } from "./lib/pinning";
 import { useTheme } from "./stores/theme";
 import { notify, reportError } from "./stores/toast";
 import { useUi } from "./stores/ui";
@@ -75,6 +78,31 @@ export function runCommand(id: string): void {
       else notify("Open a note first to see its local graph");
       break;
     }
+    case "agent.open":
+      if (hasWorkspace) panes.showAgent("chat");
+      break;
+    case "agent.newChat":
+      if (hasWorkspace) {
+        panes.showAgent("chat");
+        useAgent.getState().requestNewChat();
+      }
+      break;
+    case "agent.ledger":
+      if (hasWorkspace) panes.showAgent("ledger");
+      break;
+    case "agent.mcp":
+      if (hasWorkspace) panes.showAgent("mcp");
+      break;
+    case "agent.pinCurrent": {
+      if (!hasWorkspace) break;
+      const chip = currentChip(panes);
+      if (chip) useAgentContext.getState().pin(chip);
+      else notify("Nothing to pin here. Focus a note, paper, SOTA matrix or selected run first");
+      break;
+    }
+    case "cli.open":
+      if (hasWorkspace) panes.showCli(null);
+      break;
     case "editor.toggleVim":
       useEditorPrefs.getState().toggleVim();
       break;

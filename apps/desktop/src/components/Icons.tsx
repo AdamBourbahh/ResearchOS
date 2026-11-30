@@ -40,3 +40,13 @@ export const GraphIcon = () => (
 export const FitIcon = () => (
   <Svg><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></Svg>
 );
+
+export const PinIcon = () => (
+  <Svg size={12}><path d="M9.5 2.5l4 4-2 .8-2.2 2.2.4 2.6-1 1-2.6-2.6-3.7 3.7M6.6 4.5l.9-.9 1.3 1.3" /></Svg>
+);
+export const AgentIcon = () => (
+  <Svg><path d="M8 2l1.3 3.4L12.7 6.7 9.3 8 8 11.4 6.7 8 3.3 6.7 6.7 5.4zM12.2 10.6l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5z" /></Svg>
+);
+export const TerminalIcon = () => (
+  <Svg><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="M4.8 6.4l2 1.6-2 1.6M8.4 10h2.8" /></Svg>
+);

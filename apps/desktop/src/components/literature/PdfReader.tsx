@@ -18,6 +18,7 @@ import type { PdfAsset } from "../../bindings/PdfAsset";
 import type { Rect } from "../../bindings/Rect";
 import { toIpcError } from "../../ipc/core";
 import { pdfClose, pdfOpen, pdfRange } from "../../ipc/literature";
+import { useAgentContext } from "../../stores/agentContext";
 import { Alert, button, input, toolbar } from "./shared";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -99,6 +100,7 @@ export default function PdfReader({
   const [pageDraft, setPageDraft] = useState(String(page));
   const [selection, setSelection] = useState<SelectionAnchor | null>(null);
   const index = Math.min(Math.max(1, page), loaded?.doc.numPages ?? page);
+  const pinnable = selected ? highlights.find((h) => h.highlight.id === selected) : undefined;
 
   useEffect(() => {
     const element = outer.current;
@@ -336,6 +338,21 @@ export default function PdfReader({
           }}
         >
           Save highlight
+        </button>
+        <button
+          className={button}
+          disabled={!pinnable}
+          title="Pin the selected highlight to agent context"
+          onClick={() => {
+            if (pinnable)
+              useAgentContext.getState().pin({
+                target: { type: "highlight", key: citeKey, page: pinnable.highlight.page, highlight: pinnable.highlight.id },
+                label: `${citeKey} p.${pinnable.highlight.page}: ${pinnable.highlight.text.slice(0, 48)}`,
+                estTokens: 0,
+              });
+          }}
+        >
+          Pin highlight
         </button>
       </div>
       <Alert message={error} />

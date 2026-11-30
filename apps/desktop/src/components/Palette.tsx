@@ -4,9 +4,12 @@ import { runCommand } from "../actions";
 import { shortcutFor } from "../commands";
 import { formatShortcut } from "../keymap";
 import { highlightSegments } from "../lib/highlight";
+import { chipFromHit } from "../lib/chips";
+import { useAgentContext } from "../stores/agentContext";
 import { usePalette } from "../stores/palette";
 import { usePanes } from "../stores/panes";
 import { notify } from "../stores/toast";
+import { PinIcon } from "./Icons";
 import { SearchKindDot } from "./KindDot";
 
 const KIND_LABEL: Record<SearchHit["kind"], string> = {
@@ -27,6 +30,14 @@ export function activateHit(hit: SearchHit): void {
   else if (hit.kind === "paper") usePanes.getState().showLiterature({ type: "paper", key: hit.refId });
   else if (hit.kind === "sota") usePanes.getState().showLiterature({ type: "sota", id: hit.refId });
   else notify(`${KIND_LABEL[hit.kind]} get a viewer in a later phase.`);
+}
+
+/** "Pin to agent context": adds the hit as a context chip without leaving the palette. */
+export function pinHit(hit: SearchHit): boolean {
+  const chip = chipFromHit(hit);
+  if (!chip) return false;
+  useAgentContext.getState().pin(chip);
+  return true;
 }
 
 export function Palette() {
@@ -56,7 +67,8 @@ function PaletteDialog() {
     } else if (e.key === "Enter") {
       e.preventDefault();
       const hit = p.hits[p.selected];
-      if (hit) activateHit(hit);
+      if (hit && (e.ctrlKey || e.metaKey)) pinHit(hit);
+      else if (hit) activateHit(hit);
     } else if (e.key === "Escape") {
       e.preventDefault();
       p.hide();
@@ -114,6 +126,21 @@ function PaletteDialog() {
                     </span>
                     {h.snippet && <span className="ml-2 text-sm text-faint">{h.snippet}</span>}
                   </span>
+                  {h.kind !== "command" && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={`Pin ${h.title} to agent context`}
+                      title="Pin to agent context (Ctrl+Enter)"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        pinHit(h);
+                      }}
+                      className="shrink-0 rounded p-0.5 text-faint hover:bg-hover hover:text-fg"
+                    >
+                      <PinIcon />
+                    </button>
+                  )}
                   {sc && <kbd className="shrink-0 font-mono text-2xs text-dim">{formatShortcut(sc)}</kbd>}
                 </div>
               </li>
@@ -123,6 +150,7 @@ function PaletteDialog() {
         <div className="flex gap-3 border-t border-line px-3.5 py-1.5 font-mono text-2xs text-faint">
           <span>{"\u2191\u2193"} navigate</span>
           <span>{"\u21B5"} open</span>
+          <span>{formatShortcut("Ctrl")}{"↵"} pin to agent</span>
           <span>esc close</span>
           <span className="ml-auto tabular-nums">{hits.length} results</span>
         </div>
