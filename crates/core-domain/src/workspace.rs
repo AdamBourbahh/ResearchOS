@@ -120,6 +120,40 @@ pub struct Workspace {
     pub last_opened: UnixMillis,
 }
 
+/// Entry of the per-install registry of known workspaces (recent list / switcher).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WorkspaceSummary {
+    pub id: WorkspaceId,
+    pub name: String,
+    pub kind: WorkspaceKind,
+    /// Absolute path of the workspace folder.
+    pub root: String,
+    #[ts(type = "number")]
+    pub last_opened: UnixMillis,
+    /// False when the folder or its `workspace.toml` no longer exists.
+    #[serde(default = "default_true")]
+    pub available: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl From<&Workspace> for WorkspaceSummary {
+    fn from(w: &Workspace) -> Self {
+        Self {
+            id: w.id.clone(),
+            name: w.config.name.clone(),
+            kind: w.config.kind,
+            root: w.root.clone(),
+            last_opened: w.last_opened,
+            available: true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

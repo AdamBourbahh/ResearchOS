@@ -11,6 +11,7 @@ pub mod hypothesis;
 pub mod ids;
 pub mod paper;
 pub mod refs;
+pub mod search;
 pub mod sota;
 pub mod workspace;
 
@@ -21,8 +22,14 @@ pub use hypothesis::{Hypothesis, HypothesisStatus, Variable, VariableRole};
 pub use ids::{CiteKey, HypothesisId, NoteId, RunId, SessionId, WorkspaceId};
 pub use paper::{Author, Highlight, Paper, Rect};
 pub use refs::EntityRef;
+pub use search::{
+    CommandEntry, IndexEvent, IndexStats, NoteContent, NoteSummary, SearchHit, SearchKind,
+    SearchQuery,
+};
 pub use sota::{CellValue, SotaColumn, SotaColumnType, SotaMatrix, SotaRow};
-pub use workspace::{AgentRules, Workspace, WorkspaceConfig, WorkspaceKind};
+pub use workspace::{
+    AgentRules, WORKSPACE_CONFIG_PATH, Workspace, WorkspaceConfig, WorkspaceKind, WorkspaceSummary,
+};
 
 /// Milliseconds since the Unix epoch (UTC). Exported to TS as `number` (safe below 2^53).
 pub type UnixMillis = i64;
