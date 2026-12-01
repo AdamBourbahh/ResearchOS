@@ -185,7 +185,8 @@ fn pdf_index_handle_anchor_and_external_replacement_survive_rebuild() {
             .pdf_path
             .expect("asset"),
     );
-    pdf(&local, "Replacement PDF with spectroscopy");
+    // A different length: ext4 mtimes are coarse, so equal size could hide the change.
+    pdf(&local, "Replacement PDF with spectroscopy data");
     assert!(lit.pdf_range(&asset.handle, 0, 5).is_err());
     assert!(lit.edit_highlight(key, &saved.revision, add).is_err());
     lit.pdf_close(&asset.handle);
