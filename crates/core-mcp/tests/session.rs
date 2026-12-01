@@ -297,6 +297,25 @@ fn deny_paths_are_enforced() {
 }
 
 #[test]
+fn file_text_hits_respect_deny_paths() {
+    let f = common::workspace();
+    std::fs::write(
+        f.root.join("private/budget.txt"),
+        "classified quarterly budget",
+    )
+    .expect("denied file");
+    std::fs::write(
+        f.root.join("notes/minutes.txt"),
+        "classified meeting minutes",
+    )
+    .expect("allowed file");
+    let mut s = Session::new(open(&f));
+    let hits = s.ok("search_notes", json!({"query": "classified"}));
+    assert!(hits.contains("file:notes/minutes.txt"), "{hits}");
+    assert!(!hits.contains("budget"), "{hits}");
+}
+
+#[test]
 fn app_data_deny_paths_add_to_workspace_rules() {
     let f = common::workspace();
     let server = open(&f);

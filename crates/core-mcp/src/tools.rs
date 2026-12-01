@@ -340,10 +340,15 @@ fn search_notes(ctx: &Ctx, a: SearchArgs) -> Result<String, ToolError> {
     let mut out = String::new();
     let mut n = 0;
     for hit in hits.iter().filter(|h| h.kind == SearchKind::Note) {
-        let Ok(id) = NoteId::try_from(hit.ref_id.clone()) else {
-            continue;
+        // File-text hits are "file:<workspace path>"; everything else is a note id.
+        let path = match hit.ref_id.strip_prefix("file:") {
+            Some(file) => file.to_owned(),
+            None => match NoteId::try_from(hit.ref_id.clone()) {
+                Ok(id) => note_path(&id),
+                Err(_) => continue,
+            },
         };
-        if ctx.deny.denies(&note_path(&id)) {
+        if ctx.deny.denies(&path) {
             continue;
         }
         let _ = writeln!(out, "- {} [{}]", hit.title, hit.ref_id);
