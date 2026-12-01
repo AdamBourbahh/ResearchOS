@@ -1,7 +1,94 @@
 use std::fs;
 
+use core_domain::FileOp;
 use core_domain::NoteFileOperation::{Copy, Move, Trash};
 use core_storage::Index;
+
+#[test]
+fn note_tree_refuses_structural_folders_and_folders_with_non_note_data() {
+    let temp = tempfile::tempdir().expect("workspace");
+    let root = temp.path();
+    for folder in [
+        "library",
+        "experiments",
+        "sota",
+        "hypotheses",
+        "courses",
+        "planner",
+    ] {
+        fs::create_dir_all(root.join(folder)).expect("structural folder");
+        fs::write(root.join(folder).join("n.md"), "# N\n").expect("note inside");
+    }
+    fs::create_dir_all(root.join("research/mixed")).expect("mixed");
+    fs::write(root.join("research/mixed/a.md"), "# A\n").expect("note");
+    fs::write(root.join("research/mixed/data.bin"), [1, 2, 3]).expect("data");
+    fs::create_dir_all(root.join("research/pure")).expect("pure");
+    fs::write(root.join("research/pure/b.md"), "# B\n").expect("note");
+    let index = Index::open(root).expect("index");
+    index.full_scan(&mut |_, _| {}).expect("scan");
+    for folder in [
+        "library",
+        "experiments",
+        "sota",
+        "hypotheses",
+        "courses",
+        "planner",
+    ] {
+        let moved = index.note_file_operation(Move {
+            path: folder.into(),
+            folder: Some("research".into()),
+            name: None,
+        });
+        assert!(moved.is_err(), "{folder} must not move");
+        assert!(
+            index
+                .note_file_operation(Trash {
+                    path: folder.into()
+                })
+                .is_err(),
+            "{folder} must not be trashed"
+        );
+        assert!(root.join(folder).join("n.md").is_file());
+        // The file manager refuses them as well (they are structural, not merely mixed).
+        for op in [
+            FileOp::Move {
+                paths: vec![folder.into()],
+                target: "research".into(),
+            },
+            FileOp::Trash {
+                paths: vec![folder.into()],
+            },
+            FileOp::Rename {
+                path: folder.into(),
+                name: "renamed".into(),
+            },
+        ] {
+            assert!(index.file_operation(op).is_err(), "{folder}");
+        }
+    }
+    for op in [
+        Move {
+            path: "research/mixed".into(),
+            folder: Some("research/pure".into()),
+            name: None,
+        },
+        Trash {
+            path: "research/mixed".into(),
+        },
+    ] {
+        assert!(index.note_file_operation(op).is_err());
+    }
+    assert!(root.join("research/mixed/data.bin").is_file());
+    // A folder holding only notes still moves.
+    index
+        .note_file_operation(Move {
+            path: "research/pure".into(),
+            folder: Some("research/mixed".into()),
+            name: None,
+        })
+        .expect("notes-only folder moves");
+    assert!(root.join("research/mixed/pure/b.md").is_file());
+}
 
 #[test]
 fn moves_folder_and_rewrites_wiki_references_without_changing_labels_or_anchors() {
@@ -19,15 +106,33 @@ fn moves_folder_and_rewrites_wiki_references_without_changing_labels_or_anchors(
     fs::write(root.join("notes.md"), start).expect("references");
     let index = Index::open(root).expect("index");
     index.full_scan(&mut |_, _| {}).expect("scan");
-    let result = index
-        .note_file_operation(Move {
-            path: "courses/c1".into(),
-            folder: Some("research".into()),
-            name: Some("Inglés C1".into()),
+    // The note explorer refuses folders that carry non-note data (the CSV attachment) ...
+    assert!(
+        index
+            .note_file_operation(Move {
+                path: "courses/c1".into(),
+                folder: Some("research".into()),
+                name: None,
+            })
+            .is_err()
+    );
+    assert!(root.join("courses/c1/material.csv").is_file());
+    // ... the file manager moves them whole, rewriting links.
+    let moved = index
+        .file_operation(FileOp::Move {
+            paths: vec!["courses/c1".into()],
+            target: "research".into(),
         })
         .expect("move");
-    assert_eq!(result.destination.as_deref(), Some("research/Inglés-C1"));
-    assert_eq!(result.links_updated, 2);
+    assert_eq!(moved.paths, ["research/c1"]);
+    assert_eq!(moved.relinked, ["notes.md"]);
+    let renamed = index
+        .file_operation(FileOp::Rename {
+            path: "research/c1".into(),
+            name: "Inglés C1".into(),
+        })
+        .expect("rename");
+    assert_eq!(renamed.paths, ["research/Inglés-C1"]);
     assert!(!root.join("courses/c1").exists());
     assert!(root.join("research/Inglés-C1/material.csv").is_file());
     assert_eq!(

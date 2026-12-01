@@ -223,7 +223,13 @@ impl Index {
             rows = Self::run_fts(&reader, &body_expr, q)?;
         }
         for (kind, ref_id, title, bm25, snippet) in rows {
-            let Ok(kind) = kind.parse::<SearchKind>() else {
+            // File text documents ('file') surface as notes whose ref is "file:<path>"; the UI
+            // opens those refs in the file manager.
+            let (kind, ref_id) = if kind == "file" {
+                (SearchKind::Note, format!("file:{ref_id}"))
+            } else if let Ok(kind) = kind.parse::<SearchKind>() {
+                (kind, ref_id)
+            } else {
                 continue;
             };
             if !q.wants(kind) {
@@ -245,12 +251,15 @@ impl Index {
     }
 
     fn run_fts(reader: &rusqlite::Connection, expr: &str, q: &SearchQuery) -> Result<Vec<FtsRow>> {
-        let kinds = q
+        let mut kinds = q
             .kinds
             .iter()
             .map(|k| k.as_str())
             .collect::<Vec<_>>()
             .join(",");
+        if q.kinds.contains(&SearchKind::Note) {
+            kinds.push_str(",file");
+        }
         let mut stmt = reader.prepare_cached(
             // PDF text documents ('<key>#pdf', no title) map back to their paper.
             "SELECT d.kind,

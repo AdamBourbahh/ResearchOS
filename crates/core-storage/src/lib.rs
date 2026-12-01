@@ -10,7 +10,11 @@
 
 mod bib;
 pub mod error;
+mod extract;
+mod file_tags;
+mod files;
 mod graph;
+pub mod inbox;
 pub mod index;
 mod knowledge;
 pub mod lab;
@@ -28,6 +32,7 @@ pub mod watcher;
 pub mod workspace;
 
 pub use error::StorageError;
+pub use inbox::Inbox;
 pub use index::Index;
 pub use registry::Registry;
 pub use study::CardLocator;

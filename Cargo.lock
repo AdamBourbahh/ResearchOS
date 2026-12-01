@@ -1057,6 +1057,7 @@ dependencies = [
 name = "core-storage"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "blake3",
  "core-domain",
  "core-parse",
@@ -1066,6 +1067,7 @@ dependencies = [
  "notify-debouncer-full",
  "nucleo-matcher",
  "parking_lot 0.13.0",
+ "quick-xml",
  "rayon",
  "rusqlite",
  "serde",
@@ -1078,6 +1080,7 @@ dependencies = [
  "url",
  "uuid",
  "walkdir",
+ "zip",
 ]
 
 [[package]]

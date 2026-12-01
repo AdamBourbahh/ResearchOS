@@ -17,6 +17,7 @@ use rusqlite::{Connection, OpenFlags, params};
 use walkdir::WalkDir;
 
 use crate::bib::{self, BibRow};
+use crate::extract::DocRow;
 use crate::note::{self, NoteRow};
 use crate::workspace::{canonical_path, strip_verbatim};
 use crate::{Result, StorageError};
@@ -47,7 +48,14 @@ pub(crate) fn rel_is_ignored(rel: &str) -> bool {
 pub(crate) enum FileKind {
     Note,
     Bib,
+    /// Text, code or office file indexed for full-text search only (`files.kind = 'other'`,
+    /// `search_docs.kind = 'file'`).
+    Doc,
 }
+
+/// Top-level folders whose files belong to other indexers (their `files` rows carry their own
+/// kinds), so they never become [`FileKind::Doc`].
+const OWNED_FOLDERS: [&str; 3] = ["hypotheses/", "experiments/", "sota/"];
 
 pub(crate) fn file_kind(rel: &str) -> Option<FileKind> {
     if rel.starts_with("hypotheses/") {
@@ -57,6 +65,10 @@ pub(crate) fn file_kind(rel: &str) -> Option<FileKind> {
         Some(FileKind::Note)
     } else if bib::is_bib(rel) {
         Some(FileKind::Bib)
+    } else if !OWNED_FOLDERS.iter().any(|f| rel.starts_with(f))
+        && crate::extract::is_indexable_text(rel.rsplit('/').next().unwrap_or(rel))
+    {
+        Some(FileKind::Doc)
     } else {
         None
     }
@@ -65,12 +77,14 @@ pub(crate) fn file_kind(rel: &str) -> Option<FileKind> {
 enum Loaded {
     Note(NoteRow),
     Bib(BibRow),
+    Doc(DocRow),
 }
 
 fn load_any(kind: FileKind, abs: &Path, rel: &str, mtime: i64, size: u64) -> Option<Loaded> {
     match kind {
         FileKind::Note => note::load(abs, rel, mtime, size).map(Loaded::Note),
         FileKind::Bib => bib::load(abs, rel, mtime, size).map(Loaded::Bib),
+        FileKind::Doc => crate::extract::load_doc(abs, rel, mtime, size).map(Loaded::Doc),
     }
 }
 
@@ -329,7 +343,7 @@ impl Index {
         let mut writer = self.writer.lock();
         let known: HashMap<String, (i64, i64)> = {
             let mut stmt = writer.prepare_cached(
-                "SELECT path, mtime_ms, size FROM files WHERE kind IN ('note', 'bib')",
+                "SELECT path, mtime_ms, size FROM files WHERE kind IN ('note', 'bib', 'other')",
             )?;
             stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
                 .collect::<rusqlite::Result<_>>()?
@@ -386,6 +400,7 @@ impl Index {
                         applied.push((n.id.clone(), n.title.clone(), alias_keys(n), n.mtime_ms))
                     }
                     Loaded::Bib(_) => papers_dirty = true,
+                    Loaded::Doc(_) => {}
                 }
             }
             indexed += u32::try_from(parsed.len()).unwrap_or(u32::MAX);
@@ -404,6 +419,7 @@ impl Index {
                     removed += 1;
                     papers_dirty = true;
                 }
+                Some(FileKind::Doc) => removed += 1,
                 None => {}
             }
         }
@@ -412,6 +428,8 @@ impl Index {
             progress(0, 0);
         }
         drop(writer);
+        // Best-effort housekeeping: a damaged tag file is reported where tags are used.
+        let _ = crate::file_tags::prune(&self.root);
 
         {
             let mut cache = self.titles.write();
@@ -545,6 +563,7 @@ impl Index {
                     removed += 1;
                     papers_dirty = true;
                 }
+                Some(FileKind::Doc) => removed += 1,
                 None => {}
             }
         }
@@ -606,7 +625,7 @@ impl Index {
     pub(crate) fn paths_under(&self, rel: &str) -> Result<Vec<String>> {
         let reader = self.reader.lock();
         let mut stmt = reader.prepare_cached(
-            "SELECT path FROM files WHERE kind IN ('note', 'bib') AND path >= ?1 AND path < ?2",
+            "SELECT path FROM files WHERE kind IN ('note', 'bib', 'other') AND path >= ?1 AND path < ?2",
         )?;
         let lo = format!("{rel}/");
         let hi = format!("{rel}0"); // '0' is the char after '/'
@@ -712,7 +731,24 @@ fn write_loaded(tx: &Connection, l: &Loaded) -> Result<()> {
     match l {
         Loaded::Note(n) => write_note(tx, n),
         Loaded::Bib(b) => write_bib(tx, b),
+        Loaded::Doc(d) => write_doc(tx, d),
     }
+}
+
+fn write_doc(tx: &Connection, d: &DocRow) -> Result<()> {
+    upsert_file(
+        tx,
+        &d.rel,
+        "other",
+        d.mtime_ms,
+        i64::try_from(d.size).unwrap_or(i64::MAX),
+    )?;
+    tx.prepare_cached(
+        "INSERT INTO search_docs(kind, ref_id, title, body) VALUES ('file', ?1, ?2, ?3)
+         ON CONFLICT(kind, ref_id) DO UPDATE SET title = excluded.title, body = excluded.body",
+    )?
+    .execute(params![d.rel, d.title, d.body])?;
+    Ok(())
 }
 
 fn upsert_file(tx: &Connection, rel: &str, kind: &str, mtime_ms: i64, size: i64) -> Result<()> {
@@ -891,6 +927,10 @@ fn remove_file(tx: &Connection, rel: &str) -> Result<Option<FileKind>> {
             )?
             .execute(params![rel])?;
         }
+        Some(FileKind::Doc) => {
+            tx.prepare_cached("DELETE FROM search_docs WHERE kind = 'file' AND ref_id = ?1")?
+                .execute(params![rel])?;
+        }
         None => {}
     }
     let n = tx
@@ -920,7 +960,7 @@ mod tests {
         let r = dir.path();
         write(r, "notes/attention.md", "---\ntitle: Attention\n---\nbody");
         write(r, "deep/er/x.MD", "# Upper ext");
-        write(r, "readme.txt", "not a note");
+        write(r, "readme.dat", "not a note");
         write(r, ".git/hidden.md", "# git");
         write(r, ".researchos/cache/x.md", "# cache");
         write(r, ".obsidian/n.md", "# dot");
@@ -1015,12 +1055,12 @@ mod tests {
         let idx = Index::open(r).expect("open");
         write(r, ".git/x.md", "# x");
         write(r, "node_modules/n.md", "# nm");
-        write(r, "t.txt", "x");
+        write(r, "t.dat", "x");
         write(outside.path(), "o.md", "# o");
         let s = idx
             .apply_changes(&[
                 idx.root.join(".git/x.md"),
-                idx.root.join("t.txt"),
+                idx.root.join("t.dat"),
                 idx.root.join(".git"),
                 idx.root.join("node_modules"),
                 outside.path().join("o.md"),
