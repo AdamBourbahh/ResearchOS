@@ -11,6 +11,9 @@ import {
   indexStatus, workspaceCreate, workspaceCurrent, workspaceEvents, workspaceForget, workspaceList, workspaceOpen,
 } from "../ipc/workspace";
 import { emitApp, flushAll } from "../lib/bus";
+import { useAgent } from "./agent";
+import { useAgentContext } from "./agentContext";
+import { useCli } from "./cli";
 import { usePanes } from "./panes";
 import { reportError } from "./toast";
 import { useUi } from "./ui";
@@ -44,9 +47,14 @@ interface WorkspaceState {
 }
 
 export const useWorkspace = create<WorkspaceState>((set, get) => {
+  let latestNotes = 0;
   async function enter(ws: Workspace): Promise<void> {
     usePanes.getState().reset();
+    useAgent.getState().reset();
+    useAgentContext.getState().clear();
+    useCli.setState({ templates: [], loaded: false });
     useUi.getState().setWelcomeOpen(false);
+    useUi.setState({ noteFolder: null, newNoteOpen: false });
     set({ current: ws, notes: [], stats: null, indexer: IDLE });
     try {
       await workspaceEvents(get().handleIndexEvent);
@@ -88,8 +96,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     },
 
     refreshNotes: async () => {
+      const requested = ++latestNotes;
+      const workspace = get().current;
       try {
-        set({ notes: await notesList() });
+        const notes = await notesList();
+        if (requested === latestNotes && get().current === workspace) set({ notes });
       } catch (e) {
         reportError(e);
       }

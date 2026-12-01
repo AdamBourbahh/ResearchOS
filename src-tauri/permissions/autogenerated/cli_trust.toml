@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cli-trust"
+description = "Enables the cli_trust command without any pre-configured scope."
+commands.allow = ["cli_trust"]
+
+[[permission]]
+identifier = "deny-cli-trust"
+description = "Denies the cli_trust command without any pre-configured scope."
+commands.deny = ["cli_trust"]

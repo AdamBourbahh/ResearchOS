@@ -5,6 +5,7 @@ export type AppEvent =
   | { type: "index"; paths: string[] | null }
   /** The editor wrote a note. */
   | { type: "saved"; id: string }
+  | { type: "study-reviewed" }
   /** Header button / key asking a graph pane to fit its view. */
   | { type: "graph-fit"; leafId: string };
 
@@ -20,14 +21,18 @@ export function emitApp(e: AppEvent): void {
   for (const fn of [...listeners]) fn(e);
 }
 
-const flushers = new Set<() => Promise<void>>();
+const flushers = new Map<() => Promise<void>, () => Promise<void>>();
 
 /** Editors register here so unsaved text is written before the workspace changes underneath them. */
-export function registerFlush(fn: () => Promise<void>): () => void {
-  flushers.add(fn);
+export function registerFlush(fn: () => Promise<void>, beforeFileChange = fn): () => void {
+  flushers.set(fn, beforeFileChange);
   return () => flushers.delete(fn);
 }
 
 export async function flushAll(): Promise<void> {
-  await Promise.all([...flushers].map((f) => f().catch(() => undefined)));
+  await Promise.all([...flushers.keys()].map((f) => f().catch(() => undefined)));
+}
+
+export async function flushBeforeFileChange(): Promise<void> {
+  await Promise.all([...flushers.values()].map((f) => f()));
 }

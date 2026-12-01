@@ -4,6 +4,7 @@ import type { AgentSession } from "../../bindings/AgentSession";
 
 const ipc = vi.hoisted(() => ({
   agentSend: vi.fn(), agentCancel: vi.fn(), agentSessionGet: vi.fn(), agentSessions: vi.fn(), agentEstimate: vi.fn(),
+  agentSessionRename: vi.fn(), agentSessionDelete: vi.fn(),
 }));
 vi.mock("../../ipc/agents", () => ipc);
 
@@ -13,7 +14,7 @@ import { useAgentContext } from "../../stores/agentContext";
 import { ChatView } from "./ChatView";
 
 const usage = { input: 12_400, output: 800, cacheRead: 30_000, cacheWrite: 1_000, costMicroUsd: 52_000 };
-const session: AgentSession = { id: "s1", workspace: "w", provider: { type: "anthropic" }, model: "m", context: [], usage, startedAt: 1 };
+const session: AgentSession = { id: "s1", workspace: "w", provider: { type: "anthropic" }, model: "m", title: null, context: [], usage, startedAt: 1 };
 
 // jsdom has no layout; give the scroll container a size so the virtualizer renders rows.
 Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
@@ -82,4 +83,12 @@ it("keeps reasoning collapsed until opened", () => {
   expect(screen.queryByText("pondering")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Reasoning/ }));
   expect(screen.getByText("pondering")).toBeInTheDocument();
+});
+
+it("clicking a starter prompt on an empty chat seeds the composer draft", async () => {
+  useAgent.setState({ activeId: "s1", transcripts: { s1: { session, messages: [] } } });
+  render(<ChatView />);
+  const starter = screen.getByRole("button", { name: /Summarize the key claims/ });
+  fireEvent.click(starter);
+  expect((screen.getByLabelText("Message to the agent") as HTMLTextAreaElement).value).toContain("Summarize the key claims");
 });

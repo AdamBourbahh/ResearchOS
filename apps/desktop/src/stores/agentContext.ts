@@ -3,6 +3,7 @@ import type { ContextChip } from "../bindings/ContextChip";
 import type { ContextEstimate } from "../bindings/ContextEstimate";
 import { agentEstimate } from "../ipc/agents";
 import { addChip, mergeEstimates, removeChip } from "../lib/chips";
+import { leaves } from "../lib/paneTree";
 import { usePanes } from "./panes";
 import { notify, reportError } from "./toast";
 
@@ -36,7 +37,12 @@ export const useAgentContext = create<AgentContextState>((set, get) => ({
       return;
     }
     set({ chips: next });
-    notify(`Pinned to agent context: ${chip.label}`, { label: "Open agent", run: () => usePanes.getState().showAgent("chat") });
+    const panes = usePanes.getState();
+    const inChat = leaves(panes.root).some((l) => l.content?.kind === "agent" && l.content.tab === "chat");
+    notify(
+      `Pinned to agent context: ${chip.label}`,
+      inChat ? undefined : { label: "Open agent", run: () => usePanes.getState().showAgent("chat") },
+    );
   },
   unpin: (index) => set((s) => ({ chips: removeChip(s.chips, index) })),
   clear: () => set({ chips: [] }),

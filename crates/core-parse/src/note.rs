@@ -22,6 +22,8 @@ pub struct ParsedLink {
     pub col: u32,
     /// Length of the whole token in chars (`![[a|b]]`, `[@a; @b]`).
     pub len: u32,
+    /// Byte positions in the Markdown source after an optional UTF-8 BOM.
+    pub range: Range<usize>,
 }
 
 /// A Markdown heading (ATX or setext).
@@ -42,6 +44,7 @@ pub struct ParsedNote {
     pub tags: Vec<String>,
     pub links: Vec<ParsedLink>,
     pub headings: Vec<Heading>,
+    pub properties: Vec<(String, String, Option<String>)>,
     /// Body for full-text search: no frontmatter, no leading H1 line, Markdown syntax
     /// stripped, wikilinks reduced to their visible text.
     pub plain_text: String,
@@ -85,6 +88,7 @@ struct Meta {
     title: Option<String>,
     aliases: Vec<String>,
     tags: Vec<String>,
+    properties: Vec<(String, String, Option<String>)>,
 }
 
 fn clean_tag(t: &str) -> Option<String> {
@@ -113,6 +117,21 @@ fn from_mapping(map: &serde_yaml_ng::Mapping) -> Meta {
         title: map.get("title").and_then(scalar),
         ..Meta::default()
     };
+    let mut budget = 1536;
+    for (key, value) in map {
+        let Some(key) = key.as_str() else { continue };
+        let key = key.trim();
+        if key.is_empty() || key.len() > 80 || key.chars().any(char::is_control) {
+            continue;
+        }
+        let Some(text) = scalar(value) else { continue };
+        let cost = key.len() + text.len();
+        if text.len() <= 320 && budget >= cost && meta.properties.len() < 24 {
+            budget -= cost;
+            let numeric = value.is_number().then(|| text.clone());
+            meta.properties.push((key.to_owned(), text, numeric));
+        }
+    }
     for key in ["aliases", "alias"] {
         match map.get(key) {
             Some(Value::Sequence(items)) => meta.aliases.extend(items.iter().filter_map(scalar)),
@@ -283,7 +302,7 @@ fn is_typed(s: &str) -> bool {
         && !rest.starts_with(char::is_whitespace)
 }
 
-/// Split the inside of `[[...]]`. `None` for empty targets (e.g. `[[#heading]]`).
+/// Split the inside of `[[...]]`. A section by itself points to the current note.
 fn parse_wiki_inner(inner: &str, transclude: bool) -> Option<WikiInner> {
     let inner = inner.trim();
     if inner.is_empty() {
@@ -305,12 +324,13 @@ fn parse_wiki_inner(inner: &str, transclude: bool) -> Option<WikiInner> {
         Some((t, h)) => (t.trim(), Some(h.trim())),
         None => (left.trim(), None),
     };
-    if target.is_empty() {
+    let heading = heading.filter(|h| !h.is_empty());
+    if target.is_empty() && heading.is_none() {
         return None;
     }
     Some(WikiInner {
         target: target.to_owned(),
-        heading: heading.filter(|h| !h.is_empty()).map(str::to_owned),
+        heading: heading.map(str::to_owned),
         alias: alias.filter(|a| !a.is_empty()).map(str::to_owned),
     })
 }
@@ -437,6 +457,7 @@ impl Scanner<'_> {
             line,
             col,
             len,
+            range: start..end,
         });
     }
 
@@ -694,6 +715,7 @@ pub fn parse_note(text: &str) -> ParsedNote {
         tags,
         links,
         headings,
+        properties: meta.properties,
         plain_text: normalise_plain(&strip_inline_wiki(&plain)),
     }
 }
@@ -835,13 +857,21 @@ mod tests {
             "[[a\nb]]",
             "[[]]",
             "[[ ]]",
-            "[[#only-heading]]",
+            "[[#]]",
             "![[",
             "[[a] b]]",
         ] {
             assert!(links(text).is_empty(), "{text:?}");
         }
         assert_eq!(targets("[[[a]]]"), [wiki("a")]);
+    }
+
+    #[test]
+    fn local_section_keeps_anchor_and_display_text() {
+        let parsed = parse_note("[[#^flights|flight connections]]");
+        assert_eq!(parsed.links[0].target, "");
+        assert_eq!(parsed.links[0].heading.as_deref(), Some("^flights"));
+        assert_eq!(parsed.plain_text.trim(), "flight connections");
     }
 
     #[test]

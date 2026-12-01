@@ -7,8 +7,8 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use core_domain::{
-    BandMode, CellValue, CiteKey, DomainError, ExperimentRun, Hypothesis, HypothesisStatus,
-    NoteId, NoteWrite, RunId, RunQuery, SearchKind, SearchQuery, SeriesRequest,
+    BandMode, CellValue, CiteKey, DomainError, ExperimentRun, Hypothesis, HypothesisStatus, NoteId,
+    NoteWrite, RunId, RunQuery, SearchKind, SearchQuery, SeriesRequest,
 };
 use core_lab::{Lab, LabError};
 use core_storage::literature::Literature;
@@ -114,10 +114,7 @@ pub(crate) fn input_schema(name: &str) -> Value {
             &["query"],
         ),
         "read_note" | "backlinks" => object(json!({ "id": id }), &["id"]),
-        "list_papers" => object(
-            json!({"query": {"type": "string", "maxLength": 512}}),
-            &[],
-        ),
+        "list_papers" => object(json!({"query": {"type": "string", "maxLength": 512}}), &[]),
         "read_paper" => object(
             json!({
                 "citeKey": id,
@@ -582,7 +579,11 @@ fn list_runs(ctx: &Ctx) -> Result<String, ToolError> {
             break;
         }
         offset += page.runs.len() as u32;
-        for r in page.runs.iter().filter(|r| !ctx.deny.denies(&r.source_path)) {
+        for r in page
+            .runs
+            .iter()
+            .filter(|r| !ctx.deny.denies(&r.source_path))
+        {
             let _ = write!(out, "- {}: {} [{}]", r.id, r.name, enum_str(&r.status));
             let metrics: Vec<String> = r
                 .metrics
@@ -636,7 +637,9 @@ fn run_metrics(ctx: &Ctx, a: RunMetricsArgs) -> Result<String, ToolError> {
     let path = std::fs::canonicalize(ctx.root.join(&run.source_path))
         .map_err(|e| ToolError::Failed(format!("{}: {e}", run.source_path)))?;
     if !path.starts_with(ctx.root) {
-        return Err(ToolError::Failed("run log resolves outside the workspace".into()));
+        return Err(ToolError::Failed(
+            "run log resolves outside the workspace".into(),
+        ));
     }
     let has_step = run.metrics.iter().any(|m| m.name == "step");
     let columns: Vec<&str> = if has_step && a.metric != "step" {
@@ -818,8 +821,8 @@ fn append_hypothesis(ctx: &Ctx, a: AppendHypothesisArgs) -> Result<String, ToolE
         h.theoretical_basis = basis.trim().to_owned();
         h.success_criteria = criteria;
         // Same layout as `Lab::create_hypothesis` (JSON is valid YAML frontmatter).
-        let body = serde_json::to_string_pretty(&h)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let body =
+            serde_json::to_string_pretty(&h).map_err(|e| ToolError::Failed(e.to_string()))?;
         let folder = ctx.root.join("hypotheses");
         let write = || -> std::io::Result<()> {
             let mut tmp = tempfile::NamedTempFile::new_in(&folder)?;
@@ -909,7 +912,10 @@ mod tests {
         assert_eq!(page_range("3").expect("one"), (3, 3));
         assert_eq!(page_range("2-5").expect("range"), (2, 5));
         for bad in ["0", "5-2", "x", "1-30"] {
-            assert!(matches!(page_range(bad), Err(ToolError::InvalidParams(_))), "{bad}");
+            assert!(
+                matches!(page_range(bad), Err(ToolError::InvalidParams(_))),
+                "{bad}"
+            );
         }
     }
 

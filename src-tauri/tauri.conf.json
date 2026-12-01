@@ -7,7 +7,7 @@
     "devUrl": "http://localhost:5173",
     "frontendDist": "../apps/desktop/dist",
     "beforeDevCommand": "pnpm -C apps/desktop dev",
-    "beforeBuildCommand": "pnpm -C apps/desktop build"
+    "beforeBuildCommand": "pnpm -C apps/desktop build && cargo build --release -p core-mcp"
   },
   "app": {
     "windows": [

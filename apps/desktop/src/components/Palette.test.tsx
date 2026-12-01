@@ -35,23 +35,24 @@ describe("Palette", () => {
     useAgentContext.setState({ chips: [] });
   });
 
-  it("Ctrl+Enter pins the selected result to the agent context and keeps the palette open", async () => {
+  it("Ctrl+Enter opens the selected result when agent controls are hidden", async () => {
     const user = userEvent.setup();
     render(<Palette />);
     usePalette.getState().show();
     await screen.findByText("Commands");
     await user.keyboard("{ArrowDown}{Control>}{Enter}{/Control}");
-    expect(useAgentContext.getState().chips).toEqual([{ target: { type: "note", id: "lab/beta" }, label: "Beta", estTokens: 0 }]);
-    expect(usePalette.getState().open).toBe(true);
+    await waitFor(() => expect(noteRead).toHaveBeenCalledWith("lab/beta"));
+    expect(useAgentContext.getState().chips).toEqual([]);
+    expect(usePalette.getState().open).toBe(false);
   });
 
-  it("the row pin button pins notes but commands have none", async () => {
-    const user = userEvent.setup();
+  it("hides agent pin controls and their shortcut hint", async () => {
     render(<Palette />);
     usePalette.getState().show();
-    await user.click(await screen.findByRole("button", { name: "Pin Alpha notes to agent context" }));
-    expect(useAgentContext.getState().chips.map((c) => c.label)).toEqual(["Alpha notes"]);
-    expect(screen.queryByRole("button", { name: /Pin Toggle light/ })).toBeNull();
+    await screen.findByRole("listbox");
+    await screen.findByText("Commands");
+    expect(screen.queryByRole("button", { name: /pin.+agent/i })).toBeNull();
+    expect(screen.queryByText(/pin to agent/i)).toBeNull();
   });
 
   it("opens, groups results by kind and highlights title matches", async () => {

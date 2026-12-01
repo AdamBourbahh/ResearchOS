@@ -6,12 +6,16 @@
 
 pub mod agent;
 pub mod agent_hub;
+pub mod data;
 pub mod error;
 pub mod experiment;
 pub mod hypothesis;
 pub mod ids;
 pub mod lab;
+pub mod learning;
 pub mod links;
+mod note_files;
+pub use note_files::{NoteFileOperation, NoteFileResult};
 pub mod literature;
 pub mod paper;
 pub mod refs;
@@ -30,6 +34,7 @@ pub use experiment::{ExperimentRun, HardwareInfo, LogFormat, MetricInfo, ParamVa
 pub use hypothesis::{Hypothesis, HypothesisStatus, Variable, VariableRole};
 pub use ids::{CiteKey, HypothesisId, NoteId, RunId, SessionId, WorkspaceId};
 pub use lab::{BandMode, RunDiff, RunDifference, RunPage, RunQuery, SeriesRequest};
+pub use learning::*;
 pub use links::{
     Backlink, CompletionItem, CompletionKind, CompletionQuery, GraphData, GraphEdge, GraphNode,
     GraphNodeKind, GraphScope, LinkKind, NoteCreate, NoteSaved, NoteWrite, UnlinkedMention,
@@ -51,4 +56,4 @@ pub type UnixMillis = i64;
 
 /// Version of the SQLite cache schema in `schema/schema.sql` (`PRAGMA user_version`).
 /// A mismatch on open means: drop the cache and rebuild from files.
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 7;

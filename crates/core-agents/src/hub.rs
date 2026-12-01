@@ -354,12 +354,29 @@ impl AgentHub {
             workspace: self.workspace.clone(),
             provider,
             model: model.to_owned(),
+            title: None,
             context: Vec::new(),
             usage: TokenUsage::default(),
             started_at: now,
         };
         self.sessions.create(&session)?;
         Ok(session)
+    }
+
+    /// Renames a session (blocking).
+    pub fn rename_session(&self, id: &SessionId, title: &str) -> Result<AgentSession, HubError> {
+        if self.in_flight.lock().contains(id) {
+            return Err(HubError::Busy(id.to_string()));
+        }
+        Ok(self.sessions.rename(id, title)?)
+    }
+
+    /// Deletes a session (blocking); fails if a turn is currently in flight for it.
+    pub fn delete_session(&self, id: &SessionId) -> Result<bool, HubError> {
+        if self.in_flight.lock().contains(id) {
+            return Err(HubError::Busy(id.to_string()));
+        }
+        Ok(self.sessions.delete(id)?)
     }
 
     /// Session list, newest first (blocking).
@@ -702,6 +719,10 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         assert!(e.input_tokens > 0 && e.cost_micro_usd.is_some() && e.chips[0].est_tokens > 0);
         assert_eq!(h.ledger_summary(None).expect("sum").rows.len(), 0);
         h.set_rules(AgentRules::default());
+        let renamed = h.rename_session(&s.id, "Loss check").expect("rename");
+        assert_eq!(renamed.title.as_deref(), Some("Loss check"));
+        assert!(h.delete_session(&s.id).expect("delete"));
+        assert_eq!(h.list_sessions().expect("list").len(), 0);
     }
 
     #[tokio::test]

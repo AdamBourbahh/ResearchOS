@@ -1,13 +1,15 @@
 //! Shared application state: workspace registry, the open workspace and the event sink.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use core_domain::{CommandEntry, IndexEvent, IpcError, IpcErrorCode, Workspace};
+use core_domain::{CommandEntry, IndexEvent, IpcError, IpcErrorCode, SessionId, Workspace};
 use core_storage::{Index, Registry, WorkspaceWatcher};
 use parking_lot::{Mutex, RwLock};
 use tauri::ipc::Channel;
+use tokio_util::sync::CancellationToken;
 
 /// Latest UI subscriber for indexer events (replaced on every `workspace_events` call).
 #[derive(Clone, Default)]
@@ -34,12 +36,17 @@ impl EventSink {
     }
 }
 
-/// The currently open workspace with its index and file watcher.
+/// The currently open workspace with its index, lab, literature, agent hub and watchers.
 pub struct Active {
     pub workspace: Workspace,
     pub index: Arc<Index>,
     pub lab: Arc<core_lab::Lab>,
     pub literature: Arc<core_storage::literature::Literature>,
+    pub learning: Arc<core_learning::Learning>,
+    pub sheets: Arc<core_storage::sheets::Sheets>,
+    pub agents: Arc<core_agents::AgentHub>,
+    pub cli: Arc<core_agents::cli::CliProcesses>,
+    pub cancels: Arc<Mutex<HashMap<SessionId, (u64, CancellationToken)>>>,
     pub scanning: Arc<AtomicBool>,
     _watcher: WorkspaceWatcher,
     _lab_watcher: core_lab::LabWatcher,
@@ -47,6 +54,12 @@ pub struct Active {
 
 impl Drop for Active {
     fn drop(&mut self) {
+        self.sheets.close();
+        self.learning.close();
+        for (_, (_, token)) in self.cancels.lock().drain() {
+            token.cancel();
+        }
+        self.cli.kill_all();
         self.literature.close();
     }
 }
@@ -60,6 +73,22 @@ impl std::fmt::Debug for Active {
     }
 }
 
+fn env_url(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+}
+
+fn base_urls_from_env() -> core_agents::BaseUrls {
+    core_agents::BaseUrls {
+        anthropic: env_url("RESEARCHOS_ANTHROPIC_BASE_URL"),
+        openai: env_url("RESEARCHOS_OPENAI_BASE_URL"),
+        deepseek: env_url("RESEARCHOS_DEEPSEEK_BASE_URL"),
+        gemini: env_url("RESEARCHOS_GEMINI_BASE_URL"),
+    }
+}
+
 impl Active {
     /// Opens the index, starts the watcher and kicks off a background full scan.
     /// Blocking: call from `spawn_blocking`.
@@ -67,9 +96,14 @@ impl Active {
         workspace: Workspace,
         commands: Vec<CommandEntry>,
         sink: EventSink,
+        keystore: Arc<dyn core_agents::SecretStore>,
     ) -> Result<Self, IpcError> {
         let root = Path::new(&workspace.root).to_path_buf();
         let index = Arc::new(Index::open(&root)?);
+        let learning = Arc::new(core_learning::Learning::new(
+            root.clone(),
+            Arc::clone(&index),
+        ));
         index.set_commands(commands);
         let lab = Arc::new(core_lab::Lab::new(&root, Arc::clone(&index))?);
         let lab_sink = sink.clone();
@@ -81,10 +115,32 @@ impl Active {
             core_storage::literature::Literature::start(Arc::clone(&index), move |e| {
                 lit_sink.emit(e)
             })?;
+
+        let source = Arc::new(crate::agents::WorkspaceContextSource::new(
+            &root,
+            Arc::clone(&index),
+            Arc::clone(&literature),
+            workspace.config.agent_rules.clone(),
+        ));
+        let agents = Arc::new(
+            core_agents::AgentHub::open(
+                &root,
+                workspace.id.clone(),
+                workspace.config.agent_rules.clone(),
+                keystore,
+                source,
+            )?
+            .with_base_urls(base_urls_from_env()),
+        );
+        let cli = Arc::new(core_agents::cli::CliProcesses::new());
+        let cancels = Arc::default();
+
         let watcher_lit = Arc::clone(&literature);
+        let watcher_agents = Arc::clone(&agents);
+        let watcher_root = root.clone();
         let watcher = WorkspaceWatcher::start(&root, Arc::clone(&index), move |e| {
-            if let IndexEvent::Changed { paths, .. } = &e
-                && paths.iter().any(|path| {
+            if let IndexEvent::Changed { paths, .. } = &e {
+                if paths.iter().any(|path| {
                     let lower = path.to_ascii_lowercase();
                     matches!(lower.as_str(), "library" | "sota")
                         || lower.starts_with("library/")
@@ -92,9 +148,16 @@ impl Active {
                         || lower.ends_with(".bib")
                         || lower.ends_with(".pdf")
                         || !lower.rsplit('/').next().unwrap_or("").contains('.')
-                })
-            {
-                watcher_lit.request_scan();
+                }) {
+                    watcher_lit.request_scan();
+                }
+                if paths.iter().any(|path| {
+                    path.replace('\\', "/")
+                        .eq_ignore_ascii_case(core_domain::WORKSPACE_CONFIG_PATH)
+                }) && let Ok(cfg) = crate::agents::read_workspace_config(&watcher_root)
+                {
+                    watcher_agents.set_rules(cfg.agent_rules);
+                }
             }
             watch_sink.emit(e);
         })?;
@@ -157,10 +220,15 @@ impl Active {
             })?;
 
         Ok(Self {
+            sheets: Arc::new(core_storage::sheets::Sheets::new(root)),
             workspace,
             index,
             lab,
             literature,
+            learning,
+            agents,
+            cli,
+            cancels,
             scanning,
             _watcher: watcher,
             _lab_watcher: lab_watcher,
@@ -177,14 +245,37 @@ fn initial_scan<T, E>(scan: impl FnOnce() -> Result<T, E>, ready: impl FnOnce())
     result
 }
 
-#[derive(Debug)]
+fn default_keystore() -> Arc<dyn core_agents::SecretStore> {
+    if cfg!(test) || std::env::var_os("RESEARCHOS_IN_MEMORY_KEYSTORE").is_some() {
+        Arc::new(core_agents::WithEnvFallback::new(
+            core_agents::InMemoryStore::new(),
+        ))
+    } else {
+        Arc::new(core_agents::WithEnvFallback::new(
+            core_agents::KeyringStore::new(),
+        ))
+    }
+}
+
 pub struct AppState {
+    pub app_data_dir: PathBuf,
+    pub keystore: Arc<dyn core_agents::SecretStore>,
     pub registry: Mutex<Registry>,
     pub active: RwLock<Option<Active>>,
     pub commands: Mutex<Vec<CommandEntry>>,
     pub sink: EventSink,
     /// Workspace opened from the command line at startup, still in progress.
     pub boot: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl std::fmt::Debug for AppState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppState")
+            .field("app_data_dir", &self.app_data_dir)
+            .field("active", &self.active)
+            .field("sink", &self.sink)
+            .finish_non_exhaustive()
+    }
 }
 
 impl AppState {
@@ -203,14 +294,21 @@ impl AppState {
             a.index.set_commands(commands);
         }
     }
-    pub fn new(registry: Registry) -> Self {
+    pub fn with_data_dir(registry: Registry, app_data_dir: PathBuf) -> Self {
         Self {
+            app_data_dir,
+            keystore: default_keystore(),
             registry: Mutex::new(registry),
             active: RwLock::new(None),
             commands: Mutex::new(Vec::new()),
             sink: EventSink::default(),
             boot: Mutex::new(None),
         }
+    }
+    #[cfg(test)]
+    pub fn new(registry: Registry) -> Self {
+        let dir = std::env::temp_dir().join(format!("researchos-test-{}", std::process::id()));
+        Self::with_data_dir(registry, dir)
     }
 
     /// Blocks until the startup workspace open (if any) has finished. Blocking: call from
@@ -230,6 +328,14 @@ impl AppState {
             .map(|a| Arc::clone(&a.index))
             .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
     }
+
+    pub fn sheets(&self) -> Result<Arc<core_storage::sheets::Sheets>, IpcError> {
+        self.active
+            .read()
+            .as_ref()
+            .map(|active| Arc::clone(&active.sheets))
+            .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
+    }
     pub fn lab(&self) -> Result<Arc<core_lab::Lab>, IpcError> {
         self.active
             .read()
@@ -237,11 +343,25 @@ impl AppState {
             .map(|a| Arc::clone(&a.lab))
             .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
     }
+    pub fn learning(&self) -> Result<Arc<core_learning::Learning>, IpcError> {
+        self.active
+            .read()
+            .as_ref()
+            .map(|active| Arc::clone(&active.learning))
+            .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
+    }
     pub fn literature(&self) -> Result<Arc<core_storage::literature::Literature>, IpcError> {
         self.active
             .read()
             .as_ref()
             .map(|active| Arc::clone(&active.literature))
+            .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
+    }
+    pub fn agents(&self) -> Result<Arc<core_agents::AgentHub>, IpcError> {
+        self.active
+            .read()
+            .as_ref()
+            .map(|active| Arc::clone(&active.agents))
             .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
     }
 }
@@ -274,8 +394,13 @@ mod tests {
             core_domain::WorkspaceKind::Research,
         )
         .expect("workspace");
-        let active = Active::start(ws, Vec::new(), state.sink.clone())
-            .expect("active with old registration snapshot");
+        let active = Active::start(
+            ws,
+            Vec::new(),
+            state.sink.clone(),
+            Arc::clone(&state.keystore),
+        )
+        .expect("active with old registration snapshot");
         state.register_commands(vec![CommandEntry {
             id: "lab.runs".into(),
             title: "Open experiment ledger".into(),

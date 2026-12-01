@@ -99,7 +99,10 @@ mod tests {
         assert!(p.is_enabled(&other, "read_note"));
         let raw: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
-        assert_eq!(raw, serde_json::json!({"ws-1": {"disabled": ["read_note"]}}));
+        assert_eq!(
+            raw,
+            serde_json::json!({"ws-1": {"disabled": ["read_note"]}})
+        );
 
         let p = set_enabled(&path, &ws, "read_note", true).expect("set");
         assert!(p.is_enabled(&ws, "read_note"));

@@ -149,13 +149,20 @@ impl Server {
             }
             return Some(response(
                 id.unwrap_or(Value::Null),
-                Err(RpcError::new(INVALID_REQUEST, "Invalid Request: missing method")),
+                Err(RpcError::new(
+                    INVALID_REQUEST,
+                    "Invalid Request: missing method",
+                )),
             ));
         };
         let valid_id = id.as_ref().is_none_or(|i| i.is_string() || i.is_number());
         if msg.get("jsonrpc").and_then(Value::as_str) != Some("2.0") || !valid_id {
             return Some(response(
-                if valid_id { id.unwrap_or(Value::Null) } else { Value::Null },
+                if valid_id {
+                    id.unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                },
                 Err(RpcError::new(INVALID_REQUEST, "Invalid Request")),
             ));
         }
@@ -239,7 +246,10 @@ impl Server {
             .find(|t| t.name == name)
             .filter(|t| self.offered(&policy, t))
         else {
-            return Err(RpcError::new(INVALID_PARAMS, format!("Unknown tool: {name}")));
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                format!("Unknown tool: {name}"),
+            ));
         };
         let ctx = Ctx {
             root: &self.root,

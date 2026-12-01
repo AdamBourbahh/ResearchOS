@@ -50,3 +50,30 @@ export const AgentIcon = () => (
 export const TerminalIcon = () => (
   <Svg><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="M4.8 6.4l2 1.6-2 1.6M8.4 10h2.8" /></Svg>
 );
+export const LabIcon = () => (
+  <Svg><path d="M6 2.5h4M6.8 2.5v3.3L3.4 11.6A1.3 1.3 0 0 0 4.5 13.5h7a1.3 1.3 0 0 0 1.1-1.9L9.2 5.8V2.5" /><path d="M5 10h6" /></Svg>
+);
+export const BookIcon = () => (
+  <Svg><path d="M2.5 3.5h4.2a1.3 1.3 0 0 1 1.3 1.3v8.2a1 1 0 0 0-1-1H2.5zM13.5 3.5H9.3A1.3 1.3 0 0 0 8 4.8v8.2a1 1 0 0 1 1-1h4.5z" /></Svg>
+);
+export const EditIcon = () => (
+  <Svg size={12}><path d="M10.8 2.6a1.4 1.4 0 0 1 2 2l-7.5 7.5-2.8.7.7-2.8z" /></Svg>
+);
+export const TrashIcon = () => (
+  <Svg size={12}><path d="M3 4.5h10M6.2 4.5V3.2c0-.4.3-.7.7-.7h2.2c.4 0 .7.3.7.7v1.3M4.5 4.5l.6 8.3c0 .4.4.7.8.7h4.2c.4 0 .8-.3.8-.7l.6-8.3" /></Svg>
+);
+export const CopyIcon = () => (
+  <Svg size={12}><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2" /><path d="M3.5 10.5H3A1.2 1.2 0 0 1 1.8 9.3V3A1.2 1.2 0 0 1 3 1.8h6.3c.7 0 1.2.5 1.2 1.2v.5" /></Svg>
+);
+export const CheckIcon = () => (
+  <Svg size={12}><path d="M3.2 8.4l3.1 3.1 6.5-6.6" /></Svg>
+);
+export const PlusIcon = () => (
+  <Svg size={12}><path d="M8 3.2v9.6M3.2 8h9.6" /></Svg>
+);
+export const SearchIcon = () => (
+  <Svg><circle cx="6.8" cy="6.8" r="3.7" /><path d="m9.5 9.5 3.5 3.5" /></Svg>
+);
+export const DataIcon = () => (
+  <Svg><rect x="2.5" y="3" width="11" height="10" rx="1.3" /><path d="M2.5 6.4h11m-11 3.2h11M7 6.4V13" /></Svg>
+);

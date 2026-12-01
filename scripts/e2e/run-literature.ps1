@@ -8,10 +8,12 @@ New-Item -ItemType Directory -Force $shots | Out-Null
 node "$PSScriptRoot/phase4-fixture.mjs" $ws
 if ($LASTEXITCODE -ne 0) { throw "Fixture failed" }
 Write-Output "Artifacts: $tmp"
+$isolated = @{
+  RESEARCHOS_APP_DATA_DIR = Join-Path $tmp "app-data"
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
+}
 foreach ($stage in @("first", "reopen")) {
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
-  $app = Start-Process (Join-Path $repo "target/release/researchos.exe") -ArgumentList ('"' + $ws + '"') -WindowStyle Hidden -PassThru
-  Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+  $app = Start-Process (Join-Path $repo "target/release/researchos.exe") -ArgumentList ('"' + $ws + '"') -Environment $isolated -WindowStyle Hidden -PassThru
   try {
     node "$PSScriptRoot/phase4.mjs" $ws $shots $stage $other
     if ($LASTEXITCODE -ne 0) { throw "Literature E2E failed ($stage). Artifacts: $tmp" }

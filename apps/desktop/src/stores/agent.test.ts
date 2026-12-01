@@ -4,14 +4,15 @@ import type { AgentSession } from "../bindings/AgentSession";
 
 const ipc = vi.hoisted(() => ({
   agentProviders: vi.fn(), agentKeySet: vi.fn(), agentKeyDelete: vi.fn(), agentSessions: vi.fn(), agentSessionCreate: vi.fn(),
-  agentSessionGet: vi.fn(), agentEstimate: vi.fn(), agentSend: vi.fn(), agentCancel: vi.fn(), agentLedger: vi.fn(), mcpStatus: vi.fn(), mcpSetTool: vi.fn(),
+  agentSessionGet: vi.fn(), agentSessionRename: vi.fn(), agentSessionDelete: vi.fn(),
+  agentEstimate: vi.fn(), agentSend: vi.fn(), agentCancel: vi.fn(), agentLedger: vi.fn(), mcpStatus: vi.fn(), mcpSetTool: vi.fn(),
 }));
 vi.mock("../ipc/agents", () => ipc);
 
 import { useAgent } from "./agent";
 
 const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costMicroUsd: 1 };
-const session: AgentSession = { id: "s1", workspace: "w", provider: { type: "anthropic" }, model: "m", context: [], usage, startedAt: 1 };
+const session: AgentSession = { id: "s1", workspace: "w", provider: { type: "anthropic" }, model: "m", title: null, context: [], usage, startedAt: 1 };
 
 beforeEach(() => {
   Object.values(ipc).forEach((f) => f.mockReset());
@@ -85,5 +86,31 @@ describe("agent store streaming", () => {
     await a;
     expect(useAgent.getState().ledger?.rows).toEqual([]);
     expect(useAgent.getState().ledgerRange).toBe("all");
+  });
+
+  it("renames and deletes sessions while advancing active selection", async () => {
+    const s2: AgentSession = { ...session, id: "s2", title: "Second" };
+    useAgent.setState({
+      activeId: "s1",
+      sessions: [
+        { id: "s1", title: "First", providerId: "anthropic", model: "m", updated: 2, messages: 1 },
+        { id: "s2", title: "Second", providerId: "anthropic", model: "m", updated: 1, messages: 0 },
+      ],
+      transcripts: { s1: { session, messages: [] }, s2: { session: s2, messages: [] } },
+    });
+    ipc.agentSessionRename.mockResolvedValue({ ...session, title: "Renamed" });
+    ipc.agentSessions.mockResolvedValue([
+      { id: "s1", title: "Renamed", providerId: "anthropic", model: "m", updated: 3, messages: 1 },
+      { id: "s2", title: "Second", providerId: "anthropic", model: "m", updated: 1, messages: 0 },
+    ]);
+    expect(await useAgent.getState().renameSession("s1", "Renamed")).toBe(true);
+    expect(ipc.agentSessionRename).toHaveBeenCalledWith("s1", "Renamed");
+    expect(useAgent.getState().transcripts.s1?.session.title).toBe("Renamed");
+
+    ipc.agentSessionDelete.mockResolvedValue(true);
+    await useAgent.getState().deleteSession("s1");
+    expect(ipc.agentSessionDelete).toHaveBeenCalledWith("s1");
+    expect(useAgent.getState().activeId).toBe("s2");
+    expect(useAgent.getState().transcripts.s1).toBeUndefined();
   });
 });

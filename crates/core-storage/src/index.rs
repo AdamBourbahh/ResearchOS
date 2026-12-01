@@ -141,6 +141,7 @@ pub struct Index {
     root_norm: String,
     pub(crate) writer: Mutex<Connection>,
     pub(crate) reader: Mutex<Connection>,
+    pub(crate) note_file_operations: Mutex<()>,
     pub(crate) titles: RwLock<TitleCache>,
     pub(crate) papers: RwLock<Vec<PaperEntry>>,
     pub(crate) commands: RwLock<Vec<CommandEntry>>,
@@ -199,7 +200,7 @@ fn open_writer(db: &Path) -> Result<Connection> {
 /// Outcome of looking at one changed path.
 enum Probe {
     Unchanged,
-    Load(Loaded),
+    Load(Box<Loaded>),
     Remove,
 }
 
@@ -260,6 +261,7 @@ impl Index {
             root_norm,
             writer: Mutex::new(writer),
             reader: Mutex::new(reader),
+            note_file_operations: Mutex::new(()),
             titles: RwLock::new(cache),
             papers: RwLock::new(Vec::new()),
             commands: RwLock::new(Vec::new()),
@@ -322,6 +324,7 @@ impl Index {
 
     /// Scan the whole workspace: index new/changed notes and `.bib` files, drop vanished ones.
     pub fn full_scan(&self, progress: &mut dyn FnMut(u32, u32)) -> Result<IndexStats> {
+        let _files = self.note_file_operations.lock();
         let started = Instant::now();
         let mut writer = self.writer.lock();
         let known: HashMap<String, (i64, i64)> = {
@@ -433,15 +436,49 @@ impl Index {
     /// existing notes / `.bib` files are re-read unless their mtime and size match the index,
     /// missing ones removed, directories expanded.
     pub fn apply_changes(&self, paths: &[PathBuf]) -> Result<IndexStats> {
+        let _files = self.note_file_operations.lock();
+        #[cfg(windows)]
+        {
+            // A case-only rename leaves both spellings addressable while notify reports both.
+            let mut observed = Vec::with_capacity(paths.len());
+            let mut removed = Vec::new();
+            for path in paths {
+                if let Ok(actual) = fs::canonicalize(path)
+                    && let (Some(old), Some(new)) =
+                        (self.relativise(path), self.relativise(&actual))
+                    && old != new
+                    && old.to_lowercase() == new.to_lowercase()
+                {
+                    if actual.is_dir() {
+                        removed.extend(self.paths_under(&old)?);
+                    } else {
+                        removed.push(old);
+                    }
+                    observed.push(actual);
+                } else {
+                    observed.push(path.clone());
+                }
+            }
+            self.apply_with_removals(&observed, false, removed)
+        }
+        #[cfg(not(windows))]
         self.apply(paths, false)
     }
 
     /// [`Index::apply_changes`]; with `force`, files whose mtime and size match the index are
     /// re-read anyway (used right after this process wrote them).
     pub(crate) fn apply(&self, paths: &[PathBuf], force: bool) -> Result<IndexStats> {
+        self.apply_with_removals(paths, force, Vec::new())
+    }
+
+    pub(crate) fn apply_with_removals(
+        &self,
+        paths: &[PathBuf],
+        force: bool,
+        mut removals: Vec<String>,
+    ) -> Result<IndexStats> {
         let started = Instant::now();
         let mut upserts: Vec<Loaded> = Vec::new();
-        let mut removals: Vec<String> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
 
         for p in paths {
@@ -469,14 +506,14 @@ impl Index {
                             && seen.insert(r.clone())
                         {
                             match self.probe(entry.path(), &r, force)? {
-                                Probe::Load(l) => upserts.push(l),
+                                Probe::Load(l) => upserts.push(*l),
                                 Probe::Unchanged | Probe::Remove => {}
                             }
                         }
                     }
                 }
                 Ok(_) => match self.probe(p, &rel, force)? {
-                    Probe::Load(l) => upserts.push(l),
+                    Probe::Load(l) => upserts.push(*l),
                     Probe::Remove => removals.push(rel),
                     Probe::Unchanged => {}
                 },
@@ -547,7 +584,8 @@ impl Index {
         if !force && self.is_unchanged(rel, mtime, size)? {
             return Ok(Probe::Unchanged);
         }
-        Ok(load_any(kind, abs, rel, mtime, size).map_or(Probe::Remove, Probe::Load))
+        Ok(load_any(kind, abs, rel, mtime, size)
+            .map_or(Probe::Remove, |loaded| Probe::Load(Box::new(loaded))))
     }
 
     /// True when the index already holds `rel` with exactly this mtime and size.
@@ -565,7 +603,7 @@ impl Index {
     }
 
     /// Indexed note / bib paths below the (possibly vanished) directory `rel`.
-    fn paths_under(&self, rel: &str) -> Result<Vec<String>> {
+    pub(crate) fn paths_under(&self, rel: &str) -> Result<Vec<String>> {
         let reader = self.reader.lock();
         let mut stmt = reader.prepare_cached(
             "SELECT path FROM files WHERE kind IN ('note', 'bib') AND path >= ?1 AND path < ?2",
@@ -695,6 +733,8 @@ fn write_note(tx: &Connection, n: &NoteRow) -> Result<()> {
            updated_ms = excluded.updated_ms",
     )?
     .execute(params![n.id, n.rel, n.title, n.mtime_ms])?;
+    crate::study::write_cards(tx, n)?;
+    crate::note_views::write_properties(tx, n)?;
 
     tx.prepare_cached("DELETE FROM links WHERE src = ?1")?
         .execute(params![n.rel])?;

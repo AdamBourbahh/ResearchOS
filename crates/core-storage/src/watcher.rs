@@ -90,6 +90,8 @@ fn handle_batch(index: &Index, paths: BTreeSet<PathBuf>, on_event: &dyn Fn(Index
                     matches!(path.as_str(), "library" | "sota")
                         || path.starts_with("library/")
                         || path.starts_with("sota/")
+                        || path == "courses"
+                        || path.starts_with("courses/")
                         || path.to_ascii_lowercase().ends_with(".pdf")
                 }) =>
         {

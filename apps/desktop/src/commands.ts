@@ -1,4 +1,5 @@
 import type { CommandEntry } from "./bindings/CommandEntry";
+import { workbenchVisible } from "./lib/workbenchVisibility";
 
 export interface CommandDef {
   id: string;
@@ -7,7 +8,12 @@ export interface CommandDef {
   keywords: string[];
 }
 
-export const COMMANDS: readonly CommandDef[] = [
+const commandDefinitions: readonly CommandDef[] = [
+  { id: "data.sheet", title: "Open CSV spreadsheet", shortcut: null, keywords: ["data", "table", "csv", "spreadsheet", "hoja", "formula"] },
+  { id: "data.notes", title: "Open note views", shortcut: null, keywords: ["metadata", "frontmatter", "dataview", "database", "table", "board", "kanban", "calendar", "calendario"] },
+  { id: "study.review", title: "Open study review", shortcut: null, keywords: ["study", "cards", "FSRS", "recall", "derivation"] },
+  { id: "study.concepts", title: "Open concept map", shortcut: null, keywords: ["study", "concepts", "prerequisites", "mastery", "courses"] },
+  { id: "study.export", title: "Export reproducibility capsule", shortcut: null, keywords: ["study", "export", "zip", "git", "latex", "bibtex"] },
   { id: "literature.library", title: "Open paper library", shortcut: null, keywords: ["literature", "library", "paper", "PDF"] },
   { id: "literature.import", title: "Import paper", shortcut: null, keywords: ["arXiv", "DOI", "BibTeX", "PDF", "paper"] },
   { id: "literature.sota", title: "Open SOTA matrices", shortcut: null, keywords: ["table", "SOTA", "matrix", "benchmark"] },
@@ -36,6 +42,10 @@ export const COMMANDS: readonly CommandDef[] = [
   { id: "sidebar.toggle", title: "Toggle sidebar", shortcut: "Ctrl+B", keywords: ["sidebar", "notes", "hide", "show"] },
   { id: "index.status", title: "Show index status", shortcut: null, keywords: ["index", "status", "files", "notes", "scan"] },
 ];
+
+export const COMMANDS = commandDefinitions.filter(({ id }) =>
+  Object.entries(workbenchVisible).every(([name, visible]) => visible || !id.startsWith(`${name}.`)),
+);
 
 export const PALETTE_SHORTCUT = "Ctrl+K";
 

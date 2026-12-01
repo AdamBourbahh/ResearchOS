@@ -1,9 +1,12 @@
 //! ResearchOS Tauri v2 shell. All logic lives in the core crates; this crate wires state,
 //! commands and plugins.
 
+mod agents;
 mod commands;
+mod data;
 mod knowledge;
 mod lab;
+mod learning;
 mod literature;
 mod state;
 
@@ -39,10 +42,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             trace("setup");
-            let dir = app.path().app_data_dir()?;
+            // Smoke runs use their own app data so they never alter the user's workspace history.
+            let dir =
+                match std::env::var_os("RESEARCHOS_APP_DATA_DIR").map(std::path::PathBuf::from) {
+                    Some(dir) if dir.is_absolute() => dir,
+                    _ => app.path().app_data_dir()?,
+                };
             std::fs::create_dir_all(&dir)?;
             let registry = core_storage::Registry::load(&dir.join("registry.json"))?;
-            let state = Arc::new(state::AppState::new(registry));
+            let state = Arc::new(state::AppState::with_data_dir(registry, dir));
             // `researchos <folder>` opens that workspace on a background thread so the page can
             // load meanwhile; `workspace_current` waits for it (see AppState::wait_boot).
             if let Some(arg) = std::env::args_os().nth(1) {
@@ -80,11 +88,19 @@ pub fn run() {
             commands::workspace_forget,
             commands::workspace_list,
             commands::workspace_open,
+            data::note_view_query,
+            data::sheet_chart,
+            data::sheet_open,
+            data::sheet_page,
+            data::sheet_save,
             knowledge::complete_links,
             knowledge::graph_query,
             knowledge::links_backlinks,
             knowledge::links_unlinked,
             knowledge::note_create,
+            knowledge::note_file_operation,
+            knowledge::note_folder_create,
+            knowledge::note_folders,
             knowledge::note_resolve,
             knowledge::note_write,
             lab::hypotheses_list,
@@ -95,6 +111,10 @@ pub fn run() {
             lab::lab_run,
             lab::lab_runs,
             lab::lab_series,
+            learning::study_concepts,
+            learning::study_export,
+            learning::study_queue,
+            learning::study_review,
             literature::papers_list,
             literature::paper_detail,
             literature::paper_import,
@@ -112,6 +132,26 @@ pub fn run() {
             literature::sota_page,
             literature::sota_edit,
             literature::sota_export,
+            agents::agent_cancel,
+            agents::agent_estimate,
+            agents::agent_key_delete,
+            agents::agent_key_set,
+            agents::agent_ledger,
+            agents::agent_providers,
+            agents::agent_send,
+            agents::agent_session_create,
+            agents::agent_session_delete,
+            agents::agent_session_get,
+            agents::agent_session_rename,
+            agents::agent_sessions,
+            agents::cli_kill,
+            agents::cli_resize,
+            agents::cli_spawn,
+            agents::cli_templates,
+            agents::cli_trust,
+            agents::cli_write,
+            agents::mcp_set_tool,
+            agents::mcp_status,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

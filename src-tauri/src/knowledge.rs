@@ -2,7 +2,8 @@
 
 use core_domain::{
     Backlink, CompletionItem, CompletionQuery, GraphData, GraphScope, IpcError, IpcErrorCode,
-    NoteContent, NoteCreate, NoteId, NoteSaved, NoteWrite, UnlinkedMention,
+    NoteContent, NoteCreate, NoteFileOperation, NoteFileResult, NoteId, NoteSaved, NoteWrite,
+    UnlinkedMention,
 };
 
 use crate::commands::{AppStateRef, Cmd, blocking};
@@ -28,6 +29,31 @@ pub async fn note_write(state: AppStateRef<'_>, write: NoteWrite) -> Cmd<NoteSav
 pub async fn note_create(state: AppStateRef<'_>, create: NoteCreate) -> Cmd<NoteContent> {
     let index = state.index()?;
     blocking(move || Ok(index.create_note(&create)?)).await
+}
+
+#[tauri::command]
+pub async fn note_file_operation(
+    state: AppStateRef<'_>,
+    operation: NoteFileOperation,
+) -> Cmd<NoteFileResult> {
+    let index = state.index()?;
+    blocking(move || Ok(index.note_file_operation(operation)?)).await
+}
+
+#[tauri::command]
+pub async fn note_folder_create(
+    state: AppStateRef<'_>,
+    parent: Option<String>,
+    name: String,
+) -> Cmd<String> {
+    let index = state.index()?;
+    blocking(move || Ok(index.create_note_folder(parent.as_deref(), &name)?)).await
+}
+
+#[tauri::command]
+pub async fn note_folders(state: AppStateRef<'_>) -> Cmd<Vec<String>> {
+    let index = state.index()?;
+    blocking(move || Ok(index.note_folders()?)).await
 }
 
 #[tauri::command]

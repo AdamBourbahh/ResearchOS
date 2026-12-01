@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cli-kill"
+description = "Enables the cli_kill command without any pre-configured scope."
+commands.allow = ["cli_kill"]
+
+[[permission]]
+identifier = "deny-cli-kill"
+description = "Denies the cli_kill command without any pre-configured scope."
+commands.deny = ["cli_kill"]

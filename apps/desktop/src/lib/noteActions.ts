@@ -7,13 +7,14 @@ import { notify, reportError } from "../stores/toast";
 import { useWorkspace } from "../stores/workspace";
 import { chartRequest } from "./labEmbed";
 import { literatureTarget } from "./literatureLinks";
+import { workbenchVisible } from "./workbenchVisibility";
 
 /** Create a note from a title and open it in the focused pane with the cursor at the end. */
-export async function createNote(title: string): Promise<NoteContent | null> {
+export async function createNote(title: string, folder: string | null = null): Promise<NoteContent | null> {
   const name = title.trim();
   if (!name) return null;
   try {
-    const content = await noteCreate({ title: name, folder: null });
+    const content = await noteCreate({ title: name, folder });
     usePanes.getState().openLoaded(content, "end");
     void useWorkspace.getState().refreshNotes();
     return content;
@@ -29,7 +30,7 @@ export function offerCreate(title: string): void {
 }
 
 /** Ctrl/Cmd+click on a link token in the editor. */
-export async function followLink(tok: Pick<LinkToken, "kind" | "target">): Promise<void> {
+export async function followLink(tok: Pick<LinkToken, "kind" | "target">, source?: string): Promise<void> {
   if (tok.kind === "citation") {
     usePanes.getState().showLiterature({ type: "paper", key: tok.target });
     return;
@@ -45,16 +46,29 @@ export async function followLink(tok: Pick<LinkToken, "kind" | "target">): Promi
     }
   }
   const embed = embedTypeOf(tok.target);
-  if(embed==="hypothesis") {usePanes.getState().showLab("hypotheses",tok.target.slice(tok.target.indexOf(":")+1).split("|")[0]!.trim());return;}
-  if(embed==="chart") {try {const request=chartRequest(tok.target);usePanes.getState().showLab("runs",request.runIds[0]);}catch(e){reportError(e);}return;}
+  if (embed === "hypothesis" || embed === "chart") {
+    if (!workbenchVisible.lab) return;
+    try {
+      if (embed === "chart") {
+        usePanes.getState().showLab("runs", chartRequest(tok.target).runIds[0]);
+      } else {
+        const id = tok.target.slice(tok.target.indexOf(":") + 1).split("|")[0]!.trim();
+        usePanes.getState().showLab("hypotheses", id);
+      }
+    } catch (e) {
+      reportError(e);
+    }
+    return;
+  }
   if (embed) {
     notify("Invalid literature link");
     return;
   }
   try {
-    const id = await noteResolve(tok.target);
-    if (id) await usePanes.getState().openNote(id);
-    else offerCreate(splitTarget(tok.target).page || tok.target);
+    const { page, heading } = splitTarget(tok.target);
+    const id = page ? await noteResolve(tok.target) : source;
+    if (id) await usePanes.getState().openNote(id, heading ? { section: heading } : undefined);
+    else if (page) offerCreate(page);
   } catch (e) {
     reportError(e);
   }

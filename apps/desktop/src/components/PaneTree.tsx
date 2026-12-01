@@ -7,15 +7,19 @@ import { runCommand } from "../actions";
 import { useDocStatus } from "../stores/docStatus";
 import { usePanes } from "../stores/panes";
 import { useUi } from "../stores/ui";
+import { useWorkspace } from "../stores/workspace";
 import { Backlinks } from "./Backlinks";
 import { useAgentContext } from "../stores/agentContext";
-import { BacklinksIcon, CloseIcon, FitIcon, PinIcon } from "./Icons";
+import { workbenchVisible } from "../lib/workbenchVisibility";
+import { BacklinksIcon, BookIcon, CloseIcon, FitIcon, PinIcon, PlusIcon, SearchIcon } from "./Icons";
 
 const NoteEditor = lazy(() => import("./NoteEditor"));
 const GraphPane = lazy(() => import("./GraphPane"));
 const LabPane = lazy(() => import("./lab/LabPane"));
 const LiteraturePane = lazy(() => import("./literature/LiteraturePane"));
 const AgentPane = lazy(() => import("./agent/AgentPane"));
+const StudyPane = lazy(() => import("./study/StudyPane"));
+const DataPane = lazy(() => import("./data/DataPane"));
 const CliPane = lazy(() => import("./agent/CliPane"));
 
 export function PaneTree() {
@@ -62,7 +66,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
   const close = usePanes((s) => s.close);
 
   const title =
-    content?.kind === "agent" ? "Agent Hub" : content?.kind === "cli" ? "CLI agent" : content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
+    content?.kind === "data" ? "Data" : content?.kind === "study" ? "Study" : content?.kind === "agent" ? "Agent Hub" : content?.kind === "cli" ? "CLI agent" : content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
       ? content.scope.type === "global"
         ? "Graph"
         : `Graph · ${graphNote?.title ?? content.scope.note}`
@@ -70,7 +74,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
 
   return (
     <section
-      aria-label={content?.kind === "agent" ? "Pane: agent hub" : content?.kind === "cli" ? "Pane: CLI agent" : content?.kind === "literature" ? "Pane: literature" : content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
+      aria-label={content?.kind === "data" ? "Pane: data" : content?.kind === "study" ? "Pane: study" : content?.kind === "agent" ? "Pane: agent hub" : content?.kind === "cli" ? "Pane: CLI agent" : content?.kind === "literature" ? "Pane: literature" : content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
       data-focused={focused}
       onMouseDownCapture={() => focus(leaf.id)}
       onFocusCapture={() => focus(leaf.id)}
@@ -96,7 +100,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
               </button>
             </>
           )}
-          {note && (
+          {note && workbenchVisible.agent && (
             <button
               type="button"
               aria-label="Pin note to agent context"
@@ -127,7 +131,11 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-hidden">
-        {content?.kind === "agent" ? (
+        {content?.kind === "data" ? (
+          <Suspense fallback={<Loading />}><DataPane tab={content.tab} leafId={leaf.id} /></Suspense>
+        ) : content?.kind === "study" ? (
+          <Suspense fallback={<Loading />}><StudyPane tab={content.tab} leafId={leaf.id} /></Suspense>
+        ) : content?.kind === "agent" ? (
           <Suspense fallback={<Loading />}><AgentPane tab={content.tab} /></Suspense>
         ) : content?.kind === "cli" ? (
           <Suspense fallback={<Loading />}><CliPane templateId={content.templateId} /></Suspense>
@@ -148,18 +156,45 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
         ) : noteId ? (
           <Loading />
         ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center text-sm text-faint">
-            <p>Nothing open in this pane.</p>
-            <p>
-              Pick a note in the sidebar, press <kbd className="rounded border border-line-strong px-1 font-mono text-2xs text-dim">{formatShortcut("Ctrl+K")}</kbd> to search, or{" "}
-              <kbd className="rounded border border-line-strong px-1 font-mono text-2xs text-dim">{formatShortcut("Ctrl+N")}</kbd> for a new note
-            </p>
-          </div>
+          <EmptyPane compact={multi} onChoose={(command) => {
+            focus(leaf.id);
+            runCommand(command);
+          }} />
         )}
       </div>
       {note && backlinks && <Backlinks noteId={note.id} title={note.title} />}
       <div aria-hidden="true" className={`pointer-events-none absolute inset-0 border ${focused && multi ? "border-accent" : "border-transparent"}`} />
     </section>
+  );
+}
+
+function EmptyPane({ compact, onChoose }: { compact: boolean; onChoose: (command: string) => void }) {
+  const name = useWorkspace((s) => s.current?.config.name);
+  const shortcut = "shrink-0 rounded border border-line-strong px-1.5 py-0.5 font-mono text-2xs text-dim";
+  const action = "flex min-w-0 items-center gap-2.5 rounded-md border border-line-strong bg-surface px-3 py-2.5 text-left text-sm hover:border-accent hover:bg-hover";
+  return (
+    <div className="h-full overflow-auto px-4 py-[min(9vh,6rem)] sm:px-7">
+      <div className="mx-auto max-w-[26rem]">
+        <h2 className={`mb-4 truncate font-semibold tracking-tight ${compact ? "text-lg" : "text-[1.65rem]"}`}>
+          {compact ? "Open something here" : name ?? "Workspace"}
+        </h2>
+        <div className="grid gap-2">
+          <button type="button" className={action} onClick={() => onChoose("note.new")}>
+            <span className="shrink-0 text-accent"><PlusIcon /></span>
+            <span className="min-w-0 flex-1 truncate font-medium">Create a note</span>
+            {!compact && <kbd className={shortcut}>{formatShortcut("Ctrl+N")}</kbd>}
+          </button>
+          <button type="button" className={action} onClick={() => onChoose("palette.open")}>
+            <span className="shrink-0 text-accent"><SearchIcon /></span>
+            <span className="min-w-0 flex-1 truncate font-medium">Search workspace</span>
+            {!compact && <kbd className={shortcut}>{formatShortcut("Ctrl+K")}</kbd>}
+          </button>
+        </div>
+        {!compact && <button type="button" className="mt-3 flex items-center gap-2 rounded px-1.5 py-1 text-sm text-dim hover:text-accent" onClick={() => onChoose("literature.import")}>
+          <BookIcon /> Import a paper
+        </button>}
+      </div>
+    </div>
   );
 }
 

@@ -8,11 +8,14 @@ interface UiState {
   /** Backlinks section of note panes; remembered for the session. */
   backlinksOpen: boolean;
   newNoteOpen: boolean;
+  noteFolder: string | null;
+  noteFilesBusy: boolean;
   toggleSidebar: () => void;
   setWelcomeOpen: (v: boolean) => void;
   setSwitcherOpen: (v: boolean) => void;
   toggleBacklinks: () => void;
   setNewNoteOpen: (v: boolean) => void;
+  setNoteFolder: (folder: string | null) => void;
 }
 
 export const useUi = create<UiState>((set, get) => ({
@@ -21,9 +24,12 @@ export const useUi = create<UiState>((set, get) => ({
   switcherOpen: false,
   backlinksOpen: false,
   newNoteOpen: false,
+  noteFolder: null,
+  noteFilesBusy: false,
   toggleSidebar: () => set({ sidebarOpen: !get().sidebarOpen }),
   setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
   setSwitcherOpen: (switcherOpen) => set({ switcherOpen }),
   toggleBacklinks: () => set({ backlinksOpen: !get().backlinksOpen }),
   setNewNoteOpen: (newNoteOpen) => set({ newNoteOpen }),
+  setNoteFolder: (noteFolder) => set({ noteFolder }),
 }));

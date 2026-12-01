@@ -3,6 +3,7 @@ import type { EntityRef } from "../../bindings/EntityRef";
 import { toIpcError } from "../../ipc/core";
 import { subscribeApp } from "../../lib/bus";
 import { literatureTarget } from "../../lib/literatureLinks";
+import { workbenchVisible } from "../../lib/workbenchVisibility";
 import { usePanes } from "../../stores/panes";
 
 export const button =
@@ -129,7 +130,12 @@ export function parseEntity(text: string): EntityRef | null {
   return null;
 }
 
+export function labLinkVisible(e: EntityRef) {
+  return workbenchVisible.lab || (e.type !== "hypothesis" && e.type !== "run");
+}
+
 export function openEntity(e: EntityRef) {
+  if (!labLinkVisible(e)) return;
   const panes = usePanes.getState();
   switch (e.type) {
     case "note":

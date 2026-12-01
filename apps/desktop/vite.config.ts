@@ -11,6 +11,16 @@ const pdfFolders = ["cmaps", "standard_fonts", "wasm"] as const;
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), {
+    name: "researchos-xterm-frozen-prototype",
+    enforce: "pre",
+    transform(code, id) {
+      if (!id.replaceAll("\\", "/").endsWith("/@xterm/xterm/lib/xterm.mjs")) return;
+      // xterm 6.0.0 assigns a KeyCode method inherited from the frozen Object prototype.
+      const fixed = code.replace(/\b(\w+)\.toString=(\w+);(?=function \w+\(\w+\)\{return \w+\.strToKeyCode)/,
+        'Object.defineProperty($1,"toString",{value:$2,writable:true,configurable:true,enumerable:true});');
+      return fixed === code ? undefined : fixed;
+    },
+  }, {
     name: "researchos-pdf-assets",
     generateBundle() {
       for (const folder of pdfFolders) {
@@ -35,6 +45,7 @@ export default defineConfig({
   clearScreen: false,
   envPrefix: ["VITE_", "TAURI_ENV_"],
   server: { port: 5173, strictPort: true },
+  optimizeDeps: { exclude: ["@xterm/xterm", "@xterm/addon-fit"] },
   build: { target: ["chrome105", "es2022"], outDir: "dist", emptyOutDir: true },
   test: {
     environment: "jsdom",

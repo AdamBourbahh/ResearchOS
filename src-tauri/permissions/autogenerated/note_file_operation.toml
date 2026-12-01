@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-note-file-operation"
+description = "Enables the note_file_operation command without any pre-configured scope."
+commands.allow = ["note_file_operation"]
+
+[[permission]]
+identifier = "deny-note-file-operation"
+description = "Denies the note_file_operation command without any pre-configured scope."
+commands.deny = ["note_file_operation"]

@@ -7,12 +7,16 @@ export type LiteratureView =
   | { type: "sota"; id?: string; row?: string; column?: string }
   | { type: "citations"; paper?: string };
 export type AgentTab = "chat" | "ledger" | "mcp";
+export type StudyTab = "Review" | "Concepts" | "Export";
+export type DataTab = "CSV sheet" | "Note views";
 export type PaneContent =
   | { kind: "note"; id: string }
   | { kind: "graph"; scope: GraphScope }
   | { kind: "lab"; tab: "runs" | "hypotheses"; selected: string | null }
   | { kind: "literature"; view: LiteratureView }
   | { kind: "agent"; tab: AgentTab }
+  | { kind: "study"; tab: StudyTab }
+  | { kind: "data"; tab: DataTab }
   /** A CLI agent terminal; `templateId` null shows the template chooser. */
   | { kind: "cli"; templateId: string | null };
 export interface PaneLeaf { type: "leaf"; id: string; content: PaneContent | null }
@@ -46,6 +50,24 @@ function mapNode(node: PaneNode, f: (n: PaneNode) => PaneNode | null): PaneNode 
   if (r) return r;
   if (node.type === "leaf") return node;
   return { ...node, a: mapNode(node.a, f), b: mapNode(node.b, f) };
+}
+
+export function remapNotePanes(state: PaneState, remap: (id: string) => string | null): PaneState {
+  const root = mapNode(state.root, (node) => {
+    if (node.type !== "leaf" || !node.content) return null;
+    const content = node.content;
+    if (content.kind === "note") {
+      const id = remap(content.id);
+      if (id !== content.id) return { ...node, content: id ? { kind: "note", id } : null };
+    } else if (content.kind === "graph" && content.scope.type === "local") {
+      const note = remap(content.scope.note);
+      if (note !== content.scope.note) {
+        return { ...node, content: { kind: "graph", scope: note ? { ...content.scope, note } : { type: "global" } } };
+      }
+    }
+    return null;
+  });
+  return { ...state, root, lastNoteId: state.lastNoteId ? remap(state.lastNoteId) : null };
 }
 
 export function findLeaf(state: PaneState, id: string): PaneLeaf | undefined {
@@ -142,6 +164,18 @@ export function openCli(state: PaneState, templateId: string | null): PaneState 
   const existing = leaves(state.root).find((l) => l.content?.kind === "cli");
   if (existing) return { ...setContent(state, existing.id, { kind: "cli", templateId }), focusedId: existing.id };
   return openBeside(state, { kind: "cli", templateId });
+}
+
+export function openStudy(state: PaneState, tab: StudyTab): PaneState {
+  const existing = leaves(state.root).find((l) => l.content?.kind === "study");
+  if (existing) return { ...setContent(state, existing.id, { kind: "study", tab }), focusedId: existing.id };
+  return openBeside(state, { kind: "study", tab });
+}
+
+export function openData(state: PaneState, tab: DataTab): PaneState {
+  const existing = leaves(state.root).find((leaf) => leaf.content?.kind === "data");
+  if (existing) return { ...setContent(state, existing.id, { kind: "data", tab }), focusedId: existing.id };
+  return openBeside(state, { kind: "data", tab });
 }
 
 /** Show `content` in a new pane beside a non-empty focused pane, else in the focused pane itself. */

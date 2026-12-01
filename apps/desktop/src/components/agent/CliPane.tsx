@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import type { CliMode } from "../../bindings/CliMode";
 import type { CliTemplate } from "../../bindings/CliTemplate";
 import { cliKill, cliSpawn } from "../../ipc/agents";
@@ -12,6 +12,24 @@ import { LiveTurn } from "./TurnView";
 
 const XTermView = lazy(() => import("./XTermView"));
 const btn = "rounded border border-line-strong px-2.5 py-1 text-xs hover:bg-hover disabled:opacity-40";
+
+class TerminalBoundary extends Component<{ children: ReactNode; onRetry: () => void }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div role="alert" className="space-y-2 p-4 text-sm">
+        <p className="text-err">The terminal could not start.</p>
+        <button type="button" className={btn} onClick={this.props.onRetry}>Reload terminal</button>
+      </div>
+    );
+  }
+}
 
 export function argvFor(t: CliTemplate, mode: CliMode): string[] {
   return mode === "structured" && t.structured ? t.structured : t.terminal;
@@ -44,20 +62,24 @@ function Chooser() {
   const loaded = useCli((s) => s.loaded);
   return (
     <div className="p-4">
-      <h3 className="mb-2 text-sm font-medium">Choose a CLI agent</h3>
+      <h3 className="mb-1 text-sm font-medium">Choose a CLI agent</h3>
+      <p className="mb-3 text-xs text-dim">Runs inside your workspace directory with the ResearchOS MCP server wired in.</p>
       {loaded && templates.length === 0 && <p className="text-sm text-faint">No CLI templates are configured.</p>}
-      <ul className="flex max-w-[56ch] flex-col gap-1">
+      <ul className="flex max-w-[56ch] flex-col gap-1.5">
         {templates.map((t) => (
           <li key={t.id}>
             <button
               type="button"
               disabled={!t.available}
               onClick={() => usePanes.getState().showCli(t.id)}
-              className="flex w-full items-center gap-2 rounded-md border border-line px-3 py-1.5 text-left hover:bg-hover disabled:opacity-50"
+              className="flex w-full items-center gap-2.5 rounded-md border border-line bg-raised px-3 py-2 text-left hover:border-line-strong hover:bg-hover disabled:opacity-50"
             >
-              <span className={`size-1.5 rounded-full ${t.available ? "bg-ok" : "bg-faint"}`} aria-hidden="true" />
-              <span className="flex-1 text-sm">{t.label}</span>
-              <span className="font-mono text-2xs text-faint">{!t.available ? "not on PATH" : t.trusted ? "trusted" : "needs trust"}</span>
+              <span className={`size-2 rounded-full ${t.available ? "bg-ok" : "bg-faint"}`} aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-fg">{t.label}</span>
+                <span className="block truncate font-mono text-2xs text-faint">{formatArgv(t.terminal)}</span>
+              </span>
+              <span className="shrink-0 font-mono text-2xs text-faint">{!t.available ? "not on PATH" : t.trusted ? "trusted" : "needs trust"}</span>
             </button>
           </li>
         ))}
@@ -71,6 +93,7 @@ function ExitBar({ code, onRestart }: { code: number | null; onRestart: () => vo
     <div role="status" className="flex shrink-0 items-center gap-3 border-t border-line bg-surface px-3 py-1.5 text-sm">
       <span className={`font-mono text-xs tabular-nums ${code === 0 ? "text-ok" : "text-warn"}`}>{code === null ? "Exited (no exit code)" : `Exited with code ${code}`}</span>
       <button type="button" onClick={onRestart} className={btn}>Restart</button>
+      <button type="button" onClick={() => usePanes.getState().showCli(null)} className="text-xs text-dim hover:text-fg">Switch agent</button>
     </div>
   );
 }
@@ -171,7 +194,10 @@ export default function CliPane({ templateId }: { templateId: string | null }) {
         ) : (
           <div className="px-4 py-3">
             <p className="mb-2 font-mono text-xs text-dim">{formatArgv(argvFor(template, mode))}</p>
-            <button type="button" onClick={start} className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg hover:opacity-90">Start {template.label}</button>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={start} className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg hover:opacity-90">Start {template.label}</button>
+              <button type="button" onClick={() => usePanes.getState().showCli(null)} className="rounded-md px-2.5 py-1 text-xs text-dim hover:text-fg">Switch agent</button>
+            </div>
           </div>
         )}
       </div>
@@ -180,10 +206,25 @@ export default function CliPane({ templateId }: { templateId: string | null }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <header className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 text-xs">
+        <span className={`size-1.5 rounded-full ${phase === "running" ? "bg-ok" : "bg-faint"}`} aria-hidden="true" />
+        <span className="font-medium text-fg">{template.label}</span>
+        <span className="rounded border border-line bg-bg px-1.5 py-px font-mono text-2xs text-dim">{mode}</span>
+        {cwd && <span className="min-w-0 truncate font-mono text-2xs text-faint">{cwd}</span>}
+        <button
+          type="button"
+          onClick={() => usePanes.getState().showCli(null)}
+          className="ml-auto shrink-0 rounded px-2 py-0.5 text-xs text-dim hover:bg-hover hover:text-fg"
+        >
+          Switch agent
+        </button>
+      </header>
       <div className="min-h-0 flex-1">
         <Suspense fallback={<p className="px-4 py-3 text-sm text-faint">Loading terminal{"…"}</p>}>
           {mode === "terminal" ? (
-            <XTermView key={run} template={template} onExit={(c) => { setCode(c); setPhase("exited"); }} />
+            <TerminalBoundary key={run} onRetry={start}>
+              <XTermView template={template} onExit={(c) => { setCode(c); setPhase("exited"); }} />
+            </TerminalBoundary>
           ) : (
             <StructuredRun key={run} template={template} onExit={(c) => { setCode(c); setPhase("exited"); }} />
           )}

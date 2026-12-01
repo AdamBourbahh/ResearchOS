@@ -23,6 +23,7 @@ import {
   button,
   entityLabel,
   input,
+  labLinkVisible,
   openEntity,
   parseEntity,
   toolbar,
@@ -334,7 +335,9 @@ function HighlightCard({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {h.links.map((link) => (
+        {h.links.map((link) => !labLinkVisible(link) ? (
+          <span key={entityLabel(link)} className="text-xs text-dim">{entityLabel(link)}</span>
+        ) : (
           <button
             key={entityLabel(link)}
             className="text-xs text-accent"

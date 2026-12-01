@@ -31,7 +31,7 @@ struct RawGraph {
 }
 
 /// `chart:exp`, `sota:name`, `hypothesis:H-01`: live embeds, not notes to be written.
-fn is_typed_target(s: &str) -> bool {
+pub(crate) fn is_typed_target(s: &str) -> bool {
     let Some((prefix, rest)) = s.split_once(':') else {
         return false;
     };

@@ -111,9 +111,9 @@ try {
     await until(`!!document.querySelector('[aria-label="Search runs"]')`),
   );
   for (let i = 1; i <= 8; i++) {
-    await js(
-      `document.querySelector('[aria-label="Select Seed ${i}"]').click()`,
-    );
+    const seed = `document.querySelector('[aria-label="Select Seed ${i}"]')`;
+    if (!(await until(`!!${seed}`))) throw new Error(`Seed ${i} did not load`);
+    await js(`${seed}.click()`);
     await sleep(70);
   }
   check(

@@ -1,8 +1,9 @@
 import { StateEffect, StateField, type EditorState } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 import { frontmatterEnd } from "../lib/frontmatter";
-import { scanLinks, type LinkToken } from "../lib/links";
+import { embedTypeOf, scanLinks, type LinkToken } from "../lib/links";
 import { findMathRanges, type MathRange } from "../lib/math";
+import { workbenchVisible } from "../lib/workbenchVisibility";
 import { katexLoaded } from "./katex";
 import { EmbedWidget, MathWidget } from "./widgets";
 
@@ -38,7 +39,23 @@ function build(state: EditorState, p: Parsed, rev: number): DecorationSet {
   }
 
   for (const t of p.links) {
-    items.push({ from: t.from, to: t.to, deco: Decoration.mark({ class: LINK_CLASS[t.kind], attributes: { title: LINK_TITLE } }) });
+    const embed = embedTypeOf(t.target);
+    const active = workbenchVisible.lab || (embed !== "chart" && embed !== "hypothesis");
+    const deco = Decoration.mark({ class: LINK_CLASS[t.kind], attributes: active ? { title: LINK_TITLE } : {} });
+    const bar = t.kind === "wikilink" ? t.inner.indexOf("|") : -1;
+    const alias = bar >= 0 ? t.inner.slice(bar + 1).trim() : "";
+    const line = doc.lineAt(t.from);
+    const editing = sel.some((r) => r.from <= line.to && r.to >= line.from);
+    if (alias && !editing) {
+      const afterBar = t.inner.slice(bar + 1);
+      const from = t.from + 2 + bar + 1 + afterBar.length - afterBar.trimStart().length;
+      const to = from + alias.length;
+      items.push({ from: t.from, to: from, deco: Decoration.replace({}) });
+      items.push({ from, to, deco });
+      items.push({ from: to, to: t.to, deco: Decoration.replace({}) });
+    } else {
+      items.push({ from: t.from, to: t.to, deco });
+    }
     if (t.kind === "transclusion") {
       items.push({ from: doc.lineAt(t.to).to, to: doc.lineAt(t.to).to, deco: Decoration.widget({ widget: new EmbedWidget(t.target, rev), side: 1 }) });
     }

@@ -1,4 +1,4 @@
--- ResearchOS SQLite cache, schema v5.
+-- ResearchOS SQLite cache, schema v7.
 --
 -- This database is a REBUILDABLE CACHE. Plain files in the workspace are the source of
 -- truth (Markdown+YAML, .bib, JSON/CSV/JSONL, .researchos/*.jsonl logs). If
@@ -11,7 +11,7 @@
 
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 5;
+PRAGMA user_version = 7;
 
 CREATE TABLE meta (
   key   TEXT PRIMARY KEY,
@@ -35,6 +35,15 @@ CREATE TABLE notes (
   title      TEXT NOT NULL,
   updated_ms INTEGER NOT NULL
 ) WITHOUT ROWID;
+
+CREATE TABLE note_properties (
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  field TEXT NOT NULL,
+  value TEXT NOT NULL,
+  numeric_value REAL,
+  PRIMARY KEY (note_id, field)
+) WITHOUT ROWID;
+CREATE INDEX note_properties_field ON note_properties(field, value, note_id);
 
 -- Resolution keys of a note, all lowercased: wikilink targets are resolved through this table.
 -- rank: 0 = note id (path), 1 = file stem, 2 = title, 3 = frontmatter alias (lowest rank wins).
@@ -184,33 +193,14 @@ CREATE TABLE run_metrics (
 -- the append-only review log .researchos/srs/reviews.jsonl (source of truth).
 CREATE TABLE cards (
   id             TEXT PRIMARY KEY,          -- stable hash of (note id, directive anchor)
-  note_id        TEXT NOT NULL,
+  note_id        TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  anchor         TEXT NOT NULL,
+  line           INTEGER NOT NULL,
   kind           TEXT NOT NULL CHECK (kind IN ('recall','derivation')),
   front          TEXT NOT NULL,
-  back           TEXT NOT NULL,
-  state          TEXT NOT NULL CHECK (state IN ('new','learning','review','relearning')),
-  stability      REAL NOT NULL DEFAULT 0,
-  difficulty     REAL NOT NULL DEFAULT 0,
-  reps           INTEGER NOT NULL DEFAULT 0,
-  lapses         INTEGER NOT NULL DEFAULT 0,
-  due_ms         INTEGER NOT NULL,
-  last_review_ms INTEGER
+  back           TEXT NOT NULL
 ) WITHOUT ROWID;
-CREATE INDEX cards_due ON cards(due_ms);
-
-CREATE TABLE concepts (
-  id      TEXT PRIMARY KEY,
-  title   TEXT NOT NULL,
-  mastery TEXT NOT NULL CHECK (mastery IN ('unseen','learning','derived','mastered'))
-) WITHOUT ROWID;
-
--- prerequisite edge: src must be learned before dst
-CREATE TABLE concept_edges (
-  src TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
-  dst TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
-  PRIMARY KEY (src, dst),
-  CHECK (src <> dst)
-) WITHOUT ROWID;
+CREATE INDEX cards_note ON cards(note_id);
 
 -- Agents ----------------------------------------------------------------------------------
 

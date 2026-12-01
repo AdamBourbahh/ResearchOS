@@ -146,7 +146,10 @@ fn initialize_negotiates_and_lists_read_tools() {
 
     let list = s.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools");
-    let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().expect("n")).collect();
+    let names: Vec<_> = tools
+        .iter()
+        .map(|t| t["name"].as_str().expect("n"))
+        .collect();
     assert_eq!(names, READ_TOOLS);
     for t in tools {
         assert_eq!(t["inputSchema"]["type"], "object");
@@ -176,18 +179,33 @@ fn read_tools_return_workspace_content() {
     assert!(!back.contains("private/secret"), "{back}");
 
     let papers = s.ok("list_papers", json!({}));
-    assert!(papers.contains("@vaswani2017: Attention Is All You Need"), "{papers}");
+    assert!(
+        papers.contains("@vaswani2017: Attention Is All You Need"),
+        "{papers}"
+    );
     let paper = s.ok("read_paper", json!({"citeKey": "vaswani2017"}));
-    assert!(paper.contains("Authors: Ashish Vaswani; Noam Shazeer"), "{paper}");
+    assert!(
+        paper.contains("Authors: Ashish Vaswani; Noam Shazeer"),
+        "{paper}"
+    );
     assert!(paper.contains("The dominant sequence transduction models"));
-    let (no_pdf, is_error) = s.call("read_paper", json!({"citeKey": "vaswani2017", "pages": "1-2"}));
+    let (no_pdf, is_error) = s.call(
+        "read_paper",
+        json!({"citeKey": "vaswani2017", "pages": "1-2"}),
+    );
     assert!(is_error && no_pdf.contains("no PDF"), "{no_pdf}");
 
     let sota = s.ok("query_sota", json!({"matrix": "vit"}));
     assert!(sota.contains("| Paper | Top-1 (%) | Params |"), "{sota}");
     assert!(sota.contains("| @vaswani2017 | **88.5** | 86M |"), "{sota}");
-    let narrow = s.ok("query_sota", json!({"matrix": "vit", "columns": ["params"]}));
-    assert!(narrow.contains("| Paper | Params |") && !narrow.contains("Top-1"), "{narrow}");
+    let narrow = s.ok(
+        "query_sota",
+        json!({"matrix": "vit", "columns": ["params"]}),
+    );
+    assert!(
+        narrow.contains("| Paper | Params |") && !narrow.contains("Top-1"),
+        "{narrow}"
+    );
     let (bad, is_error) = s.call("query_sota", json!({"matrix": "vit", "columns": ["nope"]}));
     assert!(is_error && bad.contains("available: top1, params"), "{bad}");
 
@@ -199,7 +217,14 @@ fn read_tools_return_workspace_content() {
         json!({"runId": "r1.csv", "metric": "loss", "maxPoints": 50}),
     );
     assert!(metrics.contains("50 points (LTTB from 1000)"), "{metrics}");
-    assert!(metrics.lines().nth(2).expect("first point").starts_with("0\t2"), "{metrics}");
+    assert!(
+        metrics
+            .lines()
+            .nth(2)
+            .expect("first point")
+            .starts_with("0\t2"),
+        "{metrics}"
+    );
     let capped = s.ok(
         "run_metrics",
         json!({"runId": "r1.csv", "metric": "acc", "maxPoints": 10000}),
@@ -211,14 +236,29 @@ fn read_tools_return_workspace_content() {
     assert!(diff.starts_with("r1.csv vs r2.csv"), "{diff}");
 
     let hyps = s.ok("list_hypotheses", json!({}));
-    assert!(hyps.contains("H-01 [testing] Attention beats convolution"), "{hyps}");
+    assert!(
+        hyps.contains("H-01 [testing] Attention beats convolution"),
+        "{hyps}"
+    );
     let none = s.ok("list_hypotheses", json!({"status": "refuted"}));
     assert_eq!(none, "No hypotheses.");
 
-    let h = s.ok("get_highlight", json!({"citeKey": "vaswani2017", "highlightId": "h1"}));
-    assert!(h.contains("page 2") && h.contains("> multi-head attention"), "{h}");
-    assert!(h.contains("Note: key idea") && h.contains("[[notes/alpha]]"), "{h}");
-    let (missing, is_error) = s.call("get_highlight", json!({"citeKey": "vaswani2017", "highlightId": "zz"}));
+    let h = s.ok(
+        "get_highlight",
+        json!({"citeKey": "vaswani2017", "highlightId": "h1"}),
+    );
+    assert!(
+        h.contains("page 2") && h.contains("> multi-head attention"),
+        "{h}"
+    );
+    assert!(
+        h.contains("Note: key idea") && h.contains("[[notes/alpha]]"),
+        "{h}"
+    );
+    let (missing, is_error) = s.call(
+        "get_highlight",
+        json!({"citeKey": "vaswani2017", "highlightId": "zz"}),
+    );
     assert!(is_error, "{missing}");
 }
 
@@ -236,7 +276,10 @@ fn deny_paths_are_enforced() {
         ("backlinks", json!({"id": "private/secret"})),
         ("run_metrics", json!({"runId": "r2.csv", "metric": "loss"})),
         ("diff_runs", json!({"a": "r1.csv", "b": "r2.csv"})),
-        ("get_highlight", json!({"citeKey": "vaswani2017", "highlightId": "h1"})),
+        (
+            "get_highlight",
+            json!({"citeKey": "vaswani2017", "highlightId": "h1"}),
+        ),
         ("query_sota", json!({"matrix": "vit"})),
     ] {
         let (text, is_error) = s.call(tool, args);
@@ -244,7 +287,10 @@ fn deny_paths_are_enforced() {
         assert!(text.contains("access denied"), "{tool}: {text}");
     }
     let runs = s.ok("list_runs", json!({}));
-    assert!(runs.contains("r1.csv") && !runs.contains("r2.csv"), "{runs}");
+    assert!(
+        runs.contains("r1.csv") && !runs.contains("r2.csv"),
+        "{runs}"
+    );
     let hits = s.ok("search_notes", json!({"query": "secret plans"}));
     assert_eq!(hits, "No matching notes.");
 }
@@ -261,9 +307,15 @@ fn disabled_tools_are_hidden_and_refused() {
     let names = s.tool_names();
     assert!(!names.contains(&"read_note".to_owned()));
     assert_eq!(names.len(), READ_TOOLS.len() - 1);
-    assert_eq!(s.call_error("read_note", json!({"id": "notes/alpha"})), -32602);
+    assert_eq!(
+        s.call_error("read_note", json!({"id": "notes/alpha"})),
+        -32602
+    );
     permissions::set_enabled(&f.permissions, &ws, "read_note", true).expect("toggle");
-    assert!(s.ok("read_note", json!({"id": "notes/alpha"})).contains("Alpha"));
+    assert!(
+        s.ok("read_note", json!({"id": "notes/alpha"}))
+            .contains("Alpha")
+    );
 }
 
 #[test]
@@ -316,7 +368,10 @@ fn write_tools_need_allow_write_tools() {
     let hyps = s.ok("list_hypotheses", json!({"status": "proposed"}));
     assert!(hyps.contains("H-02 [proposed] Longer warmup"), "{hyps}");
     assert!(hyps.contains("basis: Adam variance"), "{hyps}");
-    assert!(hyps.contains("success criteria: no spikes > 2x; final loss within 1%"), "{hyps}");
+    assert!(
+        hyps.contains("success criteria: no spikes > 2x; final loss within 1%"),
+        "{hyps}"
+    );
 
     permissions::set_enabled(&f.permissions, &ws, "append_to_note", false).expect("toggle");
     assert!(!s.tool_names().contains(&"append_to_note".to_owned()));
@@ -344,7 +399,10 @@ fn protocol_errors() {
     assert_eq!(s.recv()["error"]["code"], -32600);
     s.send_raw(r#"{"jsonrpc":"2.0","id":{"x":1},"method":"ping"}"#);
     let e = s.recv();
-    assert_eq!((e["error"]["code"].as_i64(), &e["id"]), (Some(-32600), &Value::Null));
+    assert_eq!(
+        (e["error"]["code"].as_i64(), &e["id"]),
+        (Some(-32600), &Value::Null)
+    );
 
     // Unknown notifications get no reply; the next request is answered in order.
     s.notify("notifications/whatever");
@@ -357,9 +415,15 @@ fn protocol_errors() {
         -32602
     );
     assert_eq!(s.call_error("read_note", json!({})), -32602);
-    assert_eq!(s.call_error("read_paper", json!({"citeKey": "bad key!"})), -32602);
     assert_eq!(
-        s.call_error("read_paper", json!({"citeKey": "vaswani2017", "pages": "9-1"})),
+        s.call_error("read_paper", json!({"citeKey": "bad key!"})),
+        -32602
+    );
+    assert_eq!(
+        s.call_error(
+            "read_paper",
+            json!({"citeKey": "vaswani2017", "pages": "9-1"})
+        ),
         -32602
     );
     let bad = s.request("tools/call", json!({"arguments": {}}));
@@ -383,7 +447,10 @@ fn outputs_are_capped() {
 fn handle_line_direct() {
     let f = common::workspace();
     let server = open(&f);
-    assert_eq!(server.handle_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#), None);
+    assert_eq!(
+        server.handle_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#),
+        None
+    );
     let reply = server
         .handle_line(r#"{"jsonrpc":"2.0","id":"a","method":"ping"}"#)
         .expect("reply");

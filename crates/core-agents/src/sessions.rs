@@ -175,7 +175,7 @@ impl SessionStore {
         f.sync_data().map_err(io)
     }
 
-    /// Rewrites the header line (usage, pinned context) atomically, keeping messages.
+    /// Rewrites the header line (usage, pinned context, title) atomically, keeping messages.
     pub fn update_session(&self, session: &AgentSession) -> Result<(), SessionError> {
         let path = self.path(&session.id)?;
         let _g = self.write.lock();
@@ -190,6 +190,35 @@ impl SessionStore {
         tmp.as_file().sync_data().map_err(io)?;
         tmp.persist(&path).map_err(|e| io(e.error))?;
         Ok(())
+    }
+
+    /// Sets a custom title on a session (trimmed; empty clears custom title back to auto).
+    pub fn rename(&self, id: &SessionId, title: &str) -> Result<AgentSession, SessionError> {
+        let normalized = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        let custom = if normalized.is_empty() {
+            None
+        } else if normalized.chars().count() <= 120 {
+            Some(normalized)
+        } else {
+            let mut t: String = normalized.chars().take(119).collect();
+            t.push('\u{2026}');
+            Some(t)
+        };
+        let mut t = self.load(id)?;
+        t.session.title = custom;
+        self.update_session(&t.session)?;
+        Ok(t.session)
+    }
+
+    /// Deletes a session transcript file; returns `false` if it did not exist.
+    pub fn delete(&self, id: &SessionId) -> Result<bool, SessionError> {
+        let path = self.path(id)?;
+        let _g = self.write.lock();
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(io(e)),
+        }
     }
 
     /// Loads a transcript; a partial (crash-truncated) last line is ignored.
@@ -222,7 +251,12 @@ impl SessionStore {
             };
             out.push(AgentSessionSummary {
                 id: t.session.id.clone(),
-                title: title_of(&t.messages),
+                title: t
+                    .session
+                    .title
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .map_or_else(|| title_of(&t.messages), str::to_owned),
                 provider_id: provider_id(&t.session.provider),
                 model: t.session.model.clone(),
                 messages: u32::try_from(t.messages.len()).unwrap_or(u32::MAX),
@@ -261,6 +295,7 @@ mod tests {
             workspace: "ws".parse().expect("id"),
             provider: AgentProvider::Anthropic,
             model: "claude-opus-5-5".into(),
+            title: None,
             context: vec![],
             usage: TokenUsage::default(),
             started_at: started,
@@ -375,6 +410,22 @@ mod tests {
             st.update_session(&session("s-9-0000", 1)),
             Err(SessionError::NotFound(_))
         ));
+
+        let renamed = st.rename(&s.id, "  My custom   title ").expect("rename");
+        assert_eq!(renamed.title.as_deref(), Some("My custom title"));
+        assert_eq!(
+            st.list(|_| "anthropic".into()).expect("list")[0].title,
+            "My custom title"
+        );
+        let cleared = st.rename(&s.id, "   ").expect("clear");
+        assert_eq!(cleared.title, None);
+        assert_eq!(
+            st.list(|_| "anthropic".into()).expect("list")[0].title,
+            "first question"
+        );
+        assert!(st.delete(&other.id).expect("delete"));
+        assert!(!st.delete(&other.id).expect("delete twice"));
+        assert_eq!(st.list(|_| "anthropic".into()).expect("list").len(), 1);
     }
 
     #[test]

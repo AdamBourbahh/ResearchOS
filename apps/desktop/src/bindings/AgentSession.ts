@@ -5,4 +5,4 @@ import type { SessionId } from "./SessionId";
 import type { TokenUsage } from "./TokenUsage";
 import type { WorkspaceId } from "./WorkspaceId";
 
-export type AgentSession = { id: SessionId, workspace: WorkspaceId, provider: AgentProvider, model: string, context: Array<ContextChip>, usage: TokenUsage, startedAt: number, };
+export type AgentSession = { id: SessionId, workspace: WorkspaceId, provider: AgentProvider, model: string, title: string | null, context: Array<ContextChip>, usage: TokenUsage, startedAt: number, };

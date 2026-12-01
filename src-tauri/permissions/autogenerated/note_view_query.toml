@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-note-view-query"
+description = "Enables the note_view_query command without any pre-configured scope."
+commands.allow = ["note_view_query"]
+
+[[permission]]
+identifier = "deny-note-view-query"
+description = "Denies the note_view_query command without any pre-configured scope."
+commands.deny = ["note_view_query"]

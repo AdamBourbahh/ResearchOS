@@ -81,6 +81,21 @@ export function runCommand(id: string): void {
     case "agent.open":
       if (hasWorkspace) panes.showAgent("chat");
       break;
+    case "study.review":
+      if (hasWorkspace) panes.showStudy("Review");
+      break;
+    case "data.sheet":
+      if (hasWorkspace) panes.showData("CSV sheet");
+      break;
+    case "data.notes":
+      if (hasWorkspace) panes.showData("Note views");
+      break;
+    case "study.concepts":
+      if (hasWorkspace) panes.showStudy("Concepts");
+      break;
+    case "study.export":
+      if (hasWorkspace) panes.showStudy("Export");
+      break;
     case "agent.newChat":
       if (hasWorkspace) {
         panes.showAgent("chat");

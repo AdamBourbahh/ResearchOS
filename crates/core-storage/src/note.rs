@@ -34,7 +34,9 @@ pub(crate) struct NoteRow {
     pub title: String,
     pub aliases: Vec<String>,
     pub tags: Vec<String>,
+    pub properties: Vec<(String, String, Option<String>)>,
     pub links: Vec<LinkRow>,
+    pub cards: Vec<core_parse::StudyDirective>,
     /// Plain text for full-text search.
     pub body: String,
     pub mtime_ms: i64,
@@ -133,6 +135,7 @@ pub(crate) fn parse_row(
                 kind: l.kind,
                 dst: match l.kind {
                     LinkKind::Cite => format!("@{}", l.target),
+                    LinkKind::Wikilink | LinkKind::Transclude if l.target.is_empty() => id.clone(),
                     _ => l.target.clone(),
                 },
                 heading: l.heading.clone(),
@@ -147,11 +150,17 @@ pub(crate) fn parse_row(
         (links, parsed.plain_text, parsed.tags)
     };
     Some(NoteRow {
+        cards: if head_only {
+            Vec::new()
+        } else {
+            core_parse::parse_study(text)
+        },
         rel: rel.to_owned(),
         id,
         title,
         aliases: parsed.aliases,
         tags,
+        properties: parsed.properties,
         links,
         body,
         mtime_ms,

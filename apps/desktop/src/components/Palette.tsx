@@ -5,6 +5,7 @@ import { shortcutFor } from "../commands";
 import { formatShortcut } from "../keymap";
 import { highlightSegments } from "../lib/highlight";
 import { chipFromHit } from "../lib/chips";
+import { workbenchVisible } from "../lib/workbenchVisibility";
 import { useAgentContext } from "../stores/agentContext";
 import { usePalette } from "../stores/palette";
 import { usePanes } from "../stores/panes";
@@ -67,7 +68,7 @@ function PaletteDialog() {
     } else if (e.key === "Enter") {
       e.preventDefault();
       const hit = p.hits[p.selected];
-      if (hit && (e.ctrlKey || e.metaKey)) pinHit(hit);
+      if (hit && workbenchVisible.agent && (e.ctrlKey || e.metaKey)) pinHit(hit);
       else if (hit) activateHit(hit);
     } else if (e.key === "Escape") {
       e.preventDefault();
@@ -94,7 +95,7 @@ function PaletteDialog() {
           aria-label="Search notes, entities and commands"
           value={query}
           onChange={(e) => usePalette.getState().setQuery(e.target.value)}
-          placeholder="Search notes, papers, hypotheses, runs, commands"
+          placeholder={workbenchVisible.lab ? "Search notes, papers, lab, commands" : "Search notes, papers, commands"}
           className="border-b border-line bg-transparent px-3.5 py-2.5 text-lg outline-none placeholder:text-faint"
         />
         <ul id="palette-list" ref={listRef} role="listbox" className="min-h-0 flex-1 overflow-auto py-1">
@@ -126,7 +127,7 @@ function PaletteDialog() {
                     </span>
                     {h.snippet && <span className="ml-2 text-sm text-faint">{h.snippet}</span>}
                   </span>
-                  {h.kind !== "command" && (
+                  {workbenchVisible.agent && h.kind !== "command" && (
                     <button
                       type="button"
                       tabIndex={-1}
@@ -150,7 +151,7 @@ function PaletteDialog() {
         <div className="flex gap-3 border-t border-line px-3.5 py-1.5 font-mono text-2xs text-faint">
           <span>{"\u2191\u2193"} navigate</span>
           <span>{"\u21B5"} open</span>
-          <span>{formatShortcut("Ctrl")}{"↵"} pin to agent</span>
+          {workbenchVisible.agent && <span>{formatShortcut("Ctrl")}{"↵"} pin to agent</span>}
           <span>esc close</span>
           <span className="ml-auto tabular-nums">{hits.length} results</span>
         </div>

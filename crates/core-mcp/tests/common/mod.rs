@@ -37,7 +37,11 @@ pub fn workspace() -> Fixture {
         "notes/alpha.md",
         "# Alpha\n\nAttention is all you need, says @vaswani2017. See [[beta]].\n",
     );
-    put(&root, "notes/beta.md", "# Beta\n\nBeta links back to [[alpha]].\n");
+    put(
+        &root,
+        "notes/beta.md",
+        "# Beta\n\nBeta links back to [[alpha]].\n",
+    );
     put(
         &root,
         "private/secret.md",
@@ -46,7 +50,12 @@ pub fn workspace() -> Fixture {
     for (name, scale) in [("r1", 1.0_f32), ("r2", 2.0)] {
         let mut csv = String::from("step,loss,acc\n");
         for i in 0..1000 {
-            let _ = writeln!(csv, "{i},{},{}", scale * 2.0 / (1.0 + i as f32), i as f32 / 1000.0);
+            let _ = writeln!(
+                csv,
+                "{i},{},{}",
+                scale * 2.0 / (1.0 + i as f32),
+                i as f32 / 1000.0
+            );
         }
         put(&root, &format!("experiments/{name}.csv"), &csv);
     }

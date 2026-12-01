@@ -38,7 +38,10 @@ fn main() -> ExitCode {
     let server = match core_mcp::Server::open(&workspace, &permissions) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("researchos-mcp: cannot open workspace {}: {e}", workspace.display());
+            eprintln!(
+                "researchos-mcp: cannot open workspace {}: {e}",
+                workspace.display()
+            );
             return ExitCode::FAILURE;
         }
     };
@@ -58,13 +61,16 @@ mod tests {
     use super::*;
 
     fn args(a: &[&str]) -> impl Iterator<Item = String> {
-        a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>().into_iter()
+        a.iter()
+            .map(|s| (*s).to_owned())
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     #[test]
     fn argument_parsing() {
-        let (w, p) = parse_args(args(&["--workspace", "/ws", "--permissions", "/p.json"]))
-            .expect("ok");
+        let (w, p) =
+            parse_args(args(&["--workspace", "/ws", "--permissions", "/p.json"])).expect("ok");
         assert_eq!(w, PathBuf::from("/ws"));
         assert_eq!(p, PathBuf::from("/p.json"));
         assert!(parse_args(args(&["--workspace", "/ws"])).is_err());

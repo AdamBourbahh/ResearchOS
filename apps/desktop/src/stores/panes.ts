@@ -4,7 +4,7 @@ import type { NoteContent } from "../bindings/NoteContent";
 import { noteRead } from "../ipc/notes";
 import {
   closePane, focusNext, focusPane, initialPaneState, openAgent, openCli, openGraph, openLab, openLiterature, openNoteBeside, openNoteInFocused, setGraphScope, type AgentTab, type LiteratureView,
-  splitFocused, type PaneState, type SplitDir,
+  leaves, openData, openStudy, remapNotePanes, splitFocused, type DataTab, type PaneState, type SplitDir, type StudyTab,
 } from "../lib/paneTree";
 import { reportError } from "./toast";
 import { toIpcError } from "../ipc/core";
@@ -12,8 +12,8 @@ import { toIpcError } from "../ipc/core";
 /** One-shot instruction for the editor of `noteId` (consumed by the focused pane showing it). */
 export interface Reveal {
   noteId: string;
-  /** 1-based line to scroll to, or "end" to put the cursor at the end of the document. */
-  at: number | "end";
+  /** 1-based line, document end, or a Markdown section in the editor's live text. */
+  at: number | "end" | { section: string };
   nonce: number;
 }
 
@@ -30,7 +30,7 @@ interface PanesState extends PaneState {
   /** Open a note we already hold (just created) without another read. */
   openLoaded: (content: NoteContent, at?: Reveal["at"]) => void;
   /** Open a note beside a pane that must stay (graph click). */
-  openNoteBeside: (noteId: string, fromLeafId: string) => Promise<void>;
+  openNoteBeside: (noteId: string, fromLeafId: string, at?: Reveal["at"]) => Promise<void>;
   load: (noteId: string) => Promise<void>;
   /** Editor-driven refresh of the cached content (after a save or an external reload). */
   setContent: (content: NoteContent) => void;
@@ -39,8 +39,11 @@ interface PanesState extends PaneState {
   showLab: (tab: "runs" | "hypotheses", selected?: string) => void;
   showLiterature: (view: LiteratureView) => void;
   showAgent: (tab: AgentTab) => void;
+  showStudy: (tab: StudyTab) => void;
+  showData: (tab: DataTab) => void;
   showCli: (templateId: string | null) => void;
   setGraphScope: (leafId: string, scope: GraphScope) => void;
+  remapNotePaths: (from: string, to: string | null, directory: boolean) => Promise<void>;
   reset: () => void;
 }
 
@@ -67,8 +70,8 @@ export const usePanes = create<PanesState>((set, get) => ({
       failed: omit(s.failed, content.id),
       reveal: reveal(content.id, at),
     })),
-  openNoteBeside: async (noteId, fromLeafId) => {
-    set((s) => openNoteBeside(s, noteId, fromLeafId));
+  openNoteBeside: async (noteId, fromLeafId, at) => {
+    set((s) => ({ ...openNoteBeside(s, noteId, fromLeafId), reveal: reveal(noteId, at) }));
     await get().load(noteId);
   },
   load: async (noteId) => {
@@ -87,8 +90,25 @@ export const usePanes = create<PanesState>((set, get) => ({
   showLab: (tab, selected) => set((s) => openLab(s,tab,selected)),
   showLiterature: (view) => set((s) => openLiterature(s, view)),
   showAgent: (tab) => set((s) => openAgent(s, tab)),
+  showStudy: (tab) => set((s) => openStudy(s, tab)),
+  showData: (tab) => set((s) => openData(s, tab)),
   showCli: (templateId) => set((s) => openCli(s, templateId)),
   setGraphScope: (leafId, scope) => set((s) => setGraphScope(s, leafId, scope)),
+  remapNotePaths: async (from, to, directory) => {
+    const oldId = directory ? from : from.replace(/\.md$/i, "");
+    const newId = to && (directory ? to : to.replace(/\.md$/i, ""));
+    const remap = (id: string) =>
+      (directory ? id.startsWith(`${oldId}/`) : id === oldId) ? (newId ? newId + id.slice(oldId.length) : null) : id;
+    set((s) => {
+      const next = remapNotePanes(s, remap);
+      const contents = Object.fromEntries(Object.entries(s.contents).filter(([id]) => remap(id) === id));
+      const failed = Object.fromEntries(Object.entries(s.failed).filter(([id]) => remap(id) === id));
+      const nextReveal = s.reveal && remap(s.reveal.noteId);
+      return { ...next, contents, failed, reveal: s.reveal && nextReveal ? { ...s.reveal, noteId: nextReveal } : null };
+    });
+    const notes = new Set(leaves(get().root).flatMap(({ content }) => content?.kind === "note" ? [content.id] : []));
+    await Promise.all([...notes].map((id) => get().load(id)));
+  },
   reset: () => set({ ...initialPaneState(), contents: {}, failed: {}, reveal: null }),
 }));
 

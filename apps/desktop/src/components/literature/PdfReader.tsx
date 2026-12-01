@@ -19,6 +19,7 @@ import type { Rect } from "../../bindings/Rect";
 import { toIpcError } from "../../ipc/core";
 import { pdfClose, pdfOpen, pdfRange } from "../../ipc/literature";
 import { useAgentContext } from "../../stores/agentContext";
+import { workbenchVisible } from "../../lib/workbenchVisibility";
 import { Alert, button, input, toolbar } from "./shared";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -339,7 +340,7 @@ export default function PdfReader({
         >
           Save highlight
         </button>
-        <button
+        {workbenchVisible.agent && <button
           className={button}
           disabled={!pinnable}
           title="Pin the selected highlight to agent context"
@@ -353,7 +354,7 @@ export default function PdfReader({
           }}
         >
           Pin highlight
-        </button>
+        </button>}
       </div>
       <Alert message={error} />
       <div

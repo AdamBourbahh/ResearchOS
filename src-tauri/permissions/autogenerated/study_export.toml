@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-study-export"
+description = "Enables the study_export command without any pre-configured scope."
+commands.allow = ["study_export"]
+
+[[permission]]
+identifier = "deny-study-export"
+description = "Denies the study_export command without any pre-configured scope."
+commands.deny = ["study_export"]

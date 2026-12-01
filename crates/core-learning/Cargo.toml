@@ -1,0 +1,28 @@
+[package]
+name = "core-learning"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+capsule = ["dep:git2", "dep:zip"]
+
+[dependencies]
+core-domain = { path = "../core-domain" }
+core-storage = { path = "../core-storage" }
+core-parse = { path = "../core-parse" }
+fsrs = "=6.6.2"
+git2 = { version = "0.21", features = ["vendored-libgit2"], optional = true }
+zip = { version = "=8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+parking_lot.workspace = true
+tempfile.workspace = true
+walkdir.workspace = true
+blake3 = "1"
+
+[lints]
+workspace = true

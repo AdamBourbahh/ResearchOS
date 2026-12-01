@@ -1,6 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { loadKatex, renderMath } from "../../editor/katex";
 import { parseBlocks, type Block, type Inline } from "../../lib/miniMarkdown";
+import { CheckIcon, CopyIcon } from "../Icons";
+import { copyText } from "./McpView";
 
 function Tex({ body, display }: { body: string; display: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -42,11 +44,31 @@ function inline(nodes: Inline[]): ReactNode {
 }
 
 function CodeBlock({ lang, v, open }: { lang: string; v: string; open: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const onCopy = async () => {
+    if (await copyText(v, "Code copied")) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1400);
+    }
+  };
   return (
-    <figure className="my-1.5 overflow-hidden rounded-md border border-line bg-bg">
+    <figure className="group/code my-1.5 overflow-hidden rounded-md border border-line bg-bg">
       <figcaption className="flex items-center justify-between border-b border-line px-2.5 py-0.5 font-mono text-2xs text-faint">
         <span>{lang || "text"}</span>
-        {open && <span aria-hidden="true">streaming</span>}
+        <span className="flex items-center gap-2">
+          {open && <span aria-hidden="true">streaming</span>}
+          {!open && v !== "" && (
+            <button
+              type="button"
+              aria-label="Copy code"
+              title="Copy code"
+              onClick={() => void onCopy()}
+              className="rounded p-0.5 text-faint opacity-0 transition-opacity hover:bg-hover hover:text-fg group-hover/code:opacity-100 focus:opacity-100"
+            >
+              {copied ? <CheckIcon /> : <CopyIcon />}
+            </button>
+          )}
+        </span>
       </figcaption>
       <pre className="selectable overflow-x-auto px-2.5 py-2 font-mono text-xs leading-relaxed"><code>{v}</code></pre>
     </figure>

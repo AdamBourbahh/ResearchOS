@@ -53,6 +53,6 @@ describe("keymap", () => {
   });
 });
 
-it("binds Ctrl+Shift+A to the agent hub", () => {
-  expect(resolveCommand(ev({ key: "A", ctrlKey: true, shiftKey: true }))).toBe("agent.open");
+it("leaves Ctrl+Shift+A unbound when Agents is hidden", () => {
+  expect(resolveCommand(ev({ key: "A", ctrlKey: true, shiftKey: true }))).toBeNull();
 });

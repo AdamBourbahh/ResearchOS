@@ -36,9 +36,11 @@ impl Registry {
 
     /// Known workspaces, most recently opened first; `available` reflects the disk now.
     pub fn list(&self) -> Vec<WorkspaceSummary> {
+        let temp = crate::workspace::canonical_path(&std::env::temp_dir());
         let mut out: Vec<WorkspaceSummary> = self
             .entries
             .iter()
+            .filter(|entry| !is_legacy_fixture(Path::new(&entry.root), &temp))
             .cloned()
             .map(|mut e| {
                 e.available = Path::new(&e.root).join(WORKSPACE_CONFIG_PATH).is_file();
@@ -88,6 +90,38 @@ impl Registry {
         fs::write(&tmp, json)?;
         fs::rename(&tmp, &self.path)?;
         Ok(())
+    }
+}
+
+// Older desktop smoke runs wrote workspaces to the normal app registry.
+// Hide only their known paths under the OS temp directory.
+fn is_legacy_fixture(root: &Path, temp: &Path) -> bool {
+    let Ok(relative) = root.strip_prefix(temp) else {
+        return false;
+    };
+    let mut parts = relative.iter();
+    let (Some(folder), Some(workspace), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    let Some(folder) = folder.to_str() else {
+        return false;
+    };
+    if folder == "ros-e2e" {
+        return workspace == "kb-ws";
+    }
+    let Some((prefix, suffix)) = folder.rsplit_once('-') else {
+        return false;
+    };
+    if suffix.len() != 32 || !suffix.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return false;
+    }
+    match prefix {
+        "ros-e2e" => workspace == "kb-ws",
+        "ros-literature-e2e" => workspace == "workspace" || workspace == "other-workspace",
+        "ros-study-e2e" | "ros-agents-e2e" | "ros-lab-e2e" | "ros-p4-kb" | "ros-p6-kb" => {
+            workspace == "workspace"
+        }
+        _ => false,
     }
 }
 
@@ -156,5 +190,43 @@ mod tests {
         assert!(reg.remove(&a.id).expect("remove"));
         assert!(!reg.remove(&a.id).expect("remove again"));
         assert!(Registry::load(&p).expect("reload").list().is_empty());
+    }
+
+    #[test]
+    fn legacy_fixture_entries_stay_on_disk_and_leave_real_workspaces_visible() {
+        let temp = crate::workspace::canonical_path(&std::env::temp_dir());
+        let dir = tempfile::tempdir().expect("tmp");
+        let p = dir.path().join("registry.json");
+        let mut registry = Registry::load(&p).expect("registry");
+        let real = ws(dir.path(), "Real project");
+        let fixture = Workspace {
+            id: "fixture".parse().expect("id"),
+            root: temp
+                .join("ros-literature-e2e-aa2a54238b4106b986c12a416dae4fa1/other-workspace")
+                .to_string_lossy()
+                .into_owned(),
+            ..real.clone()
+        };
+        registry.touch(&real).expect("real entry");
+        registry.touch(&fixture).expect("legacy entry");
+        assert_eq!(
+            registry
+                .list()
+                .iter()
+                .map(|item| &item.id)
+                .collect::<Vec<_>>(),
+            [&real.id]
+        );
+        assert!(
+            fs::read_to_string(&p)
+                .expect("unchanged registry")
+                .contains(fixture.id.as_str())
+        );
+        assert!(is_legacy_fixture(&temp.join("ros-e2e/kb-ws"), &temp));
+        assert!(!is_legacy_fixture(
+            &temp.join("ros-study-e2e-my-study/workspace"),
+            &temp
+        ));
+        assert!(!is_legacy_fixture(&dir.path().join("ros-e2e/kb-ws"), &temp));
     }
 }

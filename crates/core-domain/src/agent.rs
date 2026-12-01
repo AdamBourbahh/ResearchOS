@@ -105,6 +105,8 @@ pub struct AgentSession {
     pub provider: AgentProvider,
     pub model: String,
     #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
     pub context: Vec<ContextChip>,
     #[serde(default)]
     pub usage: TokenUsage,
@@ -193,6 +195,7 @@ mod tests {
                 command: "codex exec".into(),
             },
             model: "default".into(),
+            title: Some("ViT ablation".into()),
             context: vec![
                 ContextChip {
                     target: EntityRef::Run {

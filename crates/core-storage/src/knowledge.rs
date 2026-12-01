@@ -28,7 +28,7 @@ const MAX_MENTION_CANDIDATES: usize = 500;
 /// Longest slug in a generated note file name, in chars.
 const MAX_SLUG_CHARS: usize = 80;
 
-fn resolve_key(conn: &Connection, key: &str) -> Result<Option<NoteId>> {
+pub(crate) fn resolve_key(conn: &Connection, key: &str) -> Result<Option<NoteId>> {
     let mut stmt = conn.prepare_cached(
         "SELECT note_id FROM note_keys WHERE key = ?1
          ORDER BY rank, length(note_id), note_id LIMIT 1",
@@ -247,12 +247,7 @@ fn normalise_folder(raw: &str) -> Result<String> {
         return Ok("notes".to_owned());
     }
     for seg in f.split('/') {
-        let bad = seg.is_empty()
-            || is_skipped_dir_name(seg)
-            || seg
-                .chars()
-                .any(|c| c.is_whitespace() || c.is_control() || "<>:\"|?*".contains(c));
-        if bad {
+        if !valid_folder_segment(seg) {
             return Err(StorageError::Invalid(format!(
                 "folder {raw:?} is not allowed (segment {seg:?})"
             )));
@@ -261,10 +256,60 @@ fn normalise_folder(raw: &str) -> Result<String> {
     Ok(f.to_owned())
 }
 
+pub(crate) fn valid_folder_segment(name: &str) -> bool {
+    let device = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let numbered_device = device
+        .strip_prefix("COM")
+        .or_else(|| device.strip_prefix("LPT"))
+        .is_some_and(|n| {
+            matches!(
+                n,
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        });
+    !name.is_empty()
+        && !is_skipped_dir_name(&name.to_ascii_lowercase())
+        && !name.ends_with('.')
+        && !matches!(
+            device.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        && !numbered_device
+        && !name
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || "<>:\"|?*/\\#[]".contains(c))
+}
+
+pub(crate) fn is_real_directory(meta: &fs::Metadata) -> bool {
+    meta.is_dir() && !is_link(meta)
+}
+
+pub(crate) fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return true; // reparse point, including junctions
+        }
+    }
+    meta.file_type().is_symlink()
+}
+
+pub(crate) fn note_slug_budget(folder: &str) -> Result<usize> {
+    // NoteId permits 128 bytes, including the folder and a collision suffix.
+    let budget = 124_usize.saturating_sub(folder.len() + 1);
+    if budget < 8 {
+        return Err(StorageError::Invalid(format!(
+            "folder {folder:?} is too long"
+        )));
+    }
+    Ok(budget)
+}
+
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Write `bytes` to a temp file next to `abs`, then rename it over `abs`.
-fn atomic_write(abs: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn atomic_write(abs: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = abs
         .parent()
         .ok_or_else(|| std::io::Error::other("note path has no parent directory"))?;
@@ -292,6 +337,87 @@ fn atomic_write(abs: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 impl Index {
+    /// Include empty folders. Skip internal, unsupported and linked directories.
+    pub fn note_folders(&self) -> Result<Vec<String>> {
+        let mut pending = vec![(self.root.clone(), String::new())];
+        let mut folders = Vec::new();
+        while let Some((directory, prefix)) = pending.pop() {
+            let entries = match fs::read_dir(&directory) {
+                Ok(entries) => entries,
+                Err(e) if prefix.is_empty() => return Err(e.into()),
+                Err(_) => continue,
+            };
+            for entry in entries.flatten() {
+                let Some(name) = entry.file_name().into_string().ok() else {
+                    continue;
+                };
+                if !valid_folder_segment(&name)
+                    || !entry.file_type().is_ok_and(|t| t.is_dir())
+                    || !fs::symlink_metadata(entry.path()).is_ok_and(|m| is_real_directory(&m))
+                {
+                    continue;
+                }
+                let rel = if prefix.is_empty() {
+                    name
+                } else {
+                    format!("{prefix}/{name}")
+                };
+                if note_slug_budget(&rel).is_ok() {
+                    pending.push((entry.path(), rel.clone()));
+                    folders.push(rel);
+                }
+            }
+        }
+        folders.sort_unstable();
+        Ok(folders)
+    }
+
+    /// Create a single child under an existing workspace folder.
+    pub fn create_note_folder(&self, parent: Option<&str>, name: &str) -> Result<String> {
+        let _files = self.note_file_operations.lock();
+        let name = name.split_whitespace().collect::<Vec<_>>().join("-");
+        if !valid_folder_segment(&name) {
+            return Err(StorageError::Invalid("enter a valid folder name".into()));
+        }
+        let parent = parent.map(normalise_folder).transpose()?;
+        let rel = parent
+            .as_ref()
+            .map_or_else(|| name.clone(), |p| format!("{p}/{name}"));
+        note_slug_budget(&rel)?;
+        let dir = match parent.as_deref() {
+            Some(p) => self.note_directory(p, false)?,
+            None => self.root.clone(),
+        };
+        fs::create_dir(dir.join(name)).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                StorageError::Invalid(format!("{rel:?} already exists"))
+            } else {
+                e.into()
+            }
+        })?;
+        Ok(rel)
+    }
+
+    pub(crate) fn note_directory(&self, folder: &str, create: bool) -> Result<PathBuf> {
+        let mut dir = self.root.clone();
+        for segment in folder.split('/') {
+            dir.push(segment);
+            if create {
+                match fs::create_dir(&dir) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            if !is_real_directory(&fs::symlink_metadata(&dir)?) {
+                return Err(StorageError::Invalid(format!(
+                    "{folder:?} is not a workspace folder"
+                )));
+            }
+        }
+        Ok(dir)
+    }
+
     /// Resolve a link target (`#heading` and `|alias` are ignored, matching is case-insensitive)
     /// to a note: id, then file stem, then title, then alias; ties go to the shortest path.
     pub fn resolve(&self, target: &str) -> Result<Option<NoteId>> {
@@ -619,6 +745,7 @@ impl Index {
     /// Save a note atomically (temp file + rename) and re-index it immediately.
     /// `Conflict` when `base_mtime` is set and the file changed (or vanished) since.
     pub fn write_note(&self, w: &NoteWrite) -> Result<NoteSaved> {
+        let _files = self.note_file_operations.lock();
         let path = self.note_path(&w.id)?;
         let abs = self.root.join(&path);
         if let Some(base) = w.base_mtime {
@@ -666,21 +793,15 @@ impl Index {
     /// Create `<folder>/<slug of title>.md` (`-2`, `-3`, ... when taken) containing
     /// `# {title}`, index it and return it.
     pub fn create_note(&self, c: &NoteCreate) -> Result<NoteContent> {
+        let _files = self.note_file_operations.lock();
         let title = c.title.split_whitespace().collect::<Vec<_>>().join(" ");
         if title.is_empty() {
             return Err(StorageError::Invalid("note title is empty".into()));
         }
         let folder = normalise_folder(c.folder.as_deref().unwrap_or("notes"))?;
-        // NoteId limit is 128 bytes: leave room for "folder/" and a "-NNN" suffix.
-        let budget = 124_usize.saturating_sub(folder.len() + 1);
-        if budget < 8 {
-            return Err(StorageError::Invalid(format!(
-                "folder {folder:?} is too long"
-            )));
-        }
+        let budget = note_slug_budget(&folder)?;
         let slug = slugify(&title, MAX_SLUG_CHARS, budget);
-        let dir: PathBuf = self.root.join(&folder);
-        fs::create_dir_all(&dir)?;
+        let dir = self.note_directory(&folder, true)?;
         let content = format!("# {title}\n\n");
         for n in 1_u32.. {
             let stem = if n == 1 {

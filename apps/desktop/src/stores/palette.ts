@@ -1,10 +1,14 @@
 import { create } from "zustand";
 import type { SearchHit } from "../bindings/SearchHit";
+import type { SearchKind } from "../bindings/SearchKind";
 import { searchQuery } from "../ipc/search";
+import { workbenchVisible } from "../lib/workbenchVisibility";
 import { reportError } from "./toast";
 
 export const DEBOUNCE_MS = 40;
 export const RESULT_LIMIT = 50;
+const kinds: SearchKind[] = ["note", "paper", "sota", "command"];
+if (workbenchVisible.lab) kinds.push("run", "hypothesis");
 
 /** Monotonic request counter: only the latest request may write results. */
 let seq = 0;
@@ -45,7 +49,7 @@ export const usePalette = create<PaletteState>((set, get) => ({
   search: async (text) => {
     const mine = ++seq;
     try {
-      const hits = await searchQuery({ text, limit: RESULT_LIMIT, kinds: [] });
+      const hits = await searchQuery({ text, limit: RESULT_LIMIT, kinds });
       if (mine !== seq) return;
       set({ hits, selected: 0 });
     } catch (e) {

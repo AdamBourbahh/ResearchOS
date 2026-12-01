@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-study-queue"
+description = "Enables the study_queue command without any pre-configured scope."
+commands.allow = ["study_queue"]
+
+[[permission]]
+identifier = "deny-study-queue"
+description = "Denies the study_queue command without any pre-configured scope."
+commands.deny = ["study_queue"]

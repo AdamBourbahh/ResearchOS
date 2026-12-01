@@ -13,8 +13,8 @@ const status = (writeOn: boolean): McpStatus => ({
   command: ["researchos", "--mcp", "C:\\My Work"],
   configJson: '{"mcpServers":{}}',
   tools: [
-    { name: "search_notes", description: "Search notes", write: false, enabled: true },
-    { name: "append_hypothesis", description: "Add a hypothesis", write: true, enabled: writeOn },
+    { name: "search_notes", description: "Search notes", write: false, enabled: true, effective: true },
+    { name: "append_hypothesis", description: "Add a hypothesis", write: true, enabled: writeOn, effective: false },
   ],
 });
 

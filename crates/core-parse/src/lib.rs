@@ -7,14 +7,18 @@
 //!   entries (reported as [`BibError`], parsing continues).
 
 mod bib;
+mod bib_write;
 mod hypothesis;
 mod latex;
 mod note;
 #[cfg(feature = "pdf")]
 pub mod pdf;
+mod study;
 
 pub use bib::{BibError, BibParse, parse_bibtex};
+pub use bib_write::format_bibtex;
 pub use note::{Heading, ParsedLink, ParsedNote, frontmatter_lines, parse_note};
 
 pub use core_domain::LinkKind;
 pub use hypothesis::parse_hypothesis;
+pub use study::{StudyDirective, parse_study};

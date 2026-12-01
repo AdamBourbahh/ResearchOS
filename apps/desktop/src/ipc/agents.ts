@@ -22,6 +22,8 @@ export const agentKeyDelete = (providerId: string) => call<void>("agent_key_dele
 export const agentSessions = () => call<AgentSessionSummary[]>("agent_sessions");
 export const agentSessionCreate = (create: AgentSessionCreate) => call<AgentSession>("agent_session_create", { create });
 export const agentSessionGet = (id: SessionId) => call<AgentTranscript>("agent_session_get", { id });
+export const agentSessionRename = (id: SessionId, title: string) => call<AgentSession>("agent_session_rename", { id, title });
+export const agentSessionDelete = (id: SessionId) => call<boolean>("agent_session_delete", { id });
 export const agentEstimate = (id: SessionId, chips: ContextChip[], draft: string) =>
   call<ContextEstimate>("agent_estimate", { id, chips, draft });
 export const agentCancel = (id: SessionId) => call<void>("agent_cancel", { id });

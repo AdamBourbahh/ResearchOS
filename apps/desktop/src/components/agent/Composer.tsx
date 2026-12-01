@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { formatTokens } from "../../lib/agentFormat";
 import { chipKey } from "../../lib/chips";
+import { useAgent } from "../../stores/agent";
 import { useAgentContext } from "../../stores/agentContext";
 import { CloseIcon, PinIcon } from "../Icons";
 
@@ -19,6 +20,8 @@ const KIND_TONE: Record<string, string> = {
 export function ChipBar() {
   const chips = useAgentContext((s) => s.chips);
   const unpin = useAgentContext((s) => s.unpin);
+  const clear = useAgentContext((s) => s.clear);
+
   if (chips.length === 0) {
     return (
       <p className="flex items-center gap-1.5 px-3 pt-1.5 text-2xs text-faint">
@@ -27,24 +30,44 @@ export function ChipBar() {
     );
   }
   return (
-    <ul aria-label="Pinned context" className="flex flex-wrap gap-1 px-3 pt-1.5">
-      {chips.map((c, i) => (
-        <li key={chipKey(c.target)} className="flex max-w-[28ch] items-center gap-1.5 rounded border border-line-strong bg-raised py-0.5 pl-1.5 pr-0.5 text-xs">
-          <span className={`size-1.5 shrink-0 rounded-full ${KIND_TONE[c.target.type] ?? "bg-kind-command"}`} aria-hidden="true" />
-          <span className="truncate" title={c.label}>{c.label}</span>
-          <span className="shrink-0 font-mono text-2xs tabular-nums text-faint">{c.estTokens > 0 ? `${formatTokens(c.estTokens)} tok` : "…"}</span>
-          <button type="button" aria-label={`Unpin ${c.label}`} onClick={() => unpin(i)} className="shrink-0 rounded p-0.5 text-faint hover:bg-hover hover:text-fg">
-            <CloseIcon />
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-wrap items-center gap-1 px-3 pt-1.5">
+      <ul aria-label="Pinned context" className="flex flex-wrap gap-1">
+        {chips.map((c, i) => {
+          const flagged = c.label.endsWith("(missing)") || c.label.endsWith("(truncated)");
+          return (
+            <li
+              key={chipKey(c.target)}
+              className={`flex max-w-[30ch] items-center gap-1.5 rounded border bg-raised py-0.5 pl-1.5 pr-0.5 text-xs ${
+                flagged ? "border-warn/60 text-warn" : "border-line-strong"
+              }`}
+            >
+              <span className={`size-1.5 shrink-0 rounded-full ${KIND_TONE[c.target.type] ?? "bg-kind-command"}`} aria-hidden="true" />
+              <span className="truncate" title={c.label}>{c.label}</span>
+              <span className="shrink-0 font-mono text-2xs tabular-nums text-faint">{c.estTokens > 0 ? `${formatTokens(c.estTokens)} tok` : "…"}</span>
+              <button type="button" aria-label={`Unpin ${c.label}`} onClick={() => unpin(i)} className="shrink-0 rounded p-0.5 text-faint hover:bg-hover hover:text-fg">
+                <CloseIcon />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {chips.length >= 2 && (
+        <button
+          type="button"
+          onClick={clear}
+          className="ml-1 rounded px-1.5 py-0.5 text-2xs text-dim hover:bg-hover hover:text-fg"
+        >
+          Clear all
+        </button>
+      )}
+    </div>
   );
 }
 
 export function Composer({ sessionId, streaming, onSend, onStop }: Props) {
   const [draft, setDraft] = useState("");
   const chips = useAgentContext((s) => s.chips);
+  const seed = useAgent((s) => s.draftSeed);
   const ref = useRef<HTMLTextAreaElement>(null);
   const schedule = useAgentContext((s) => s.scheduleEstimate);
 
@@ -56,6 +79,13 @@ export function Composer({ sessionId, streaming, onSend, onStop }: Props) {
   useEffect(() => {
     if (sessionId) ref.current?.focus();
   }, [sessionId]);
+
+  useEffect(() => {
+    if (seed) {
+      setDraft(seed.text);
+      ref.current?.focus();
+    }
+  }, [seed]);
 
   const send = () => {
     if (draft.trim() === "" || streaming || !sessionId) return;
@@ -80,7 +110,7 @@ export function Composer({ sessionId, streaming, onSend, onStop }: Props) {
         <textarea
           ref={ref}
           aria-label="Message to the agent"
-          rows={2}
+          rows={Math.min(6, Math.max(2, draft.split("\n").length))}
           value={draft}
           disabled={!sessionId}
           onChange={(e) => setDraft(e.target.value)}

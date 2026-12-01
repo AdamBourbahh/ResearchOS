@@ -226,9 +226,12 @@ pub enum CliEvent {
 pub struct McpToolInfo {
     pub name: String,
     pub description: String,
-    /// Write tools also require `agentRules.allowWriteTools`.
+    // Write tools also require agentRules.allowWriteTools.
     pub write: bool,
     pub enabled: bool,
+    // True when actually offered to MCP clients (enabled && (!write || allowWriteTools)).
+    #[serde(default)]
+    pub effective: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -290,5 +293,16 @@ mod tests {
         .expect("de");
         assert_eq!(s.prompt, None);
         assert_eq!(s.mode, CliMode::Terminal);
+
+        let tool = McpToolInfo {
+            name: "append_to_note".into(),
+            description: "Append".into(),
+            write: true,
+            enabled: true,
+            effective: false,
+        };
+        let back: McpToolInfo =
+            serde_json::from_str(&serde_json::to_string(&tool).expect("ser")).expect("de");
+        assert_eq!(back, tool);
     }
 }

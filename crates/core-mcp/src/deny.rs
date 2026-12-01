@@ -9,7 +9,7 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use crate::McpError;
 
 #[derive(Debug, Clone)]
-pub(crate) struct DenyRules {
+pub struct DenyRules {
     set: GlobSet,
 }
 
@@ -29,7 +29,7 @@ fn normalise(path: &str) -> String {
 }
 
 impl DenyRules {
-    pub(crate) fn new(patterns: &[String]) -> Result<Self, McpError> {
+    pub fn new(patterns: &[String]) -> Result<Self, McpError> {
         let mut builder = GlobSetBuilder::new();
         for raw in patterns {
             let pattern = normalise(raw);
@@ -53,7 +53,7 @@ impl DenyRules {
     }
 
     /// True when the workspace-relative `path` (or a parent folder) is denied.
-    pub(crate) fn denies(&self, path: &str) -> bool {
+    pub fn denies(&self, path: &str) -> bool {
         let p = normalise(path);
         !p.is_empty() && self.set.is_match(&p)
     }
@@ -69,7 +69,13 @@ mod tests {
 
     #[test]
     fn globs_and_folders() {
-        let r = rules(&["private/**", "secrets", "*.key", "notes/draft-*.md", "./grants/"]);
+        let r = rules(&[
+            "private/**",
+            "secrets",
+            "*.key",
+            "notes/draft-*.md",
+            "./grants/",
+        ]);
         assert!(r.denies("private/a.md"));
         assert!(r.denies("Private/Deep/b.md"));
         assert!(r.denies("secrets/x.md"));

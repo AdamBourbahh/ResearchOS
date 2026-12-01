@@ -17,14 +17,20 @@ pub mod lab;
 #[cfg(feature = "pdf")]
 pub mod literature;
 mod note;
+mod note_files;
+mod note_views;
 pub mod registry;
 mod search;
+#[cfg(feature = "spreadsheet")]
+pub mod sheets;
+mod study;
 pub mod watcher;
 pub mod workspace;
 
 pub use error::StorageError;
 pub use index::Index;
 pub use registry::Registry;
+pub use study::CardLocator;
 pub use watcher::WorkspaceWatcher;
 pub use workspace::{create_workspace, open_workspace, workspace_id_for};
 

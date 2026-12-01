@@ -11,11 +11,12 @@
 //! The protocol is hand-rolled (it is a few hundred lines) instead of using `rmcp`, which
 //! would pull an async runtime and macro stack into a synchronous, single-client server.
 
-mod deny;
+pub mod deny;
 pub mod permissions;
 pub mod server;
 mod tools;
 
+pub use deny::DenyRules;
 pub use permissions::Permissions;
 pub use server::Server;
 
@@ -74,16 +75,24 @@ pub fn tool_catalog() -> Vec<ToolSpec> {
     tools::CATALOG.to_vec()
 }
 
-/// Tool rows for `McpStatus`: `enabled` is the user's toggle (write tools additionally
-/// need `agentRules.allowWriteTools` to be offered to agents).
-pub fn tool_infos(permissions: &Permissions, workspace: &WorkspaceId) -> Vec<McpToolInfo> {
+/// Tool rows for `McpStatus`: `enabled` is the user's toggle; `effective` also accounts
+/// for `agentRules.allowWriteTools` on write tools.
+pub fn tool_infos(
+    permissions: &Permissions,
+    workspace: &WorkspaceId,
+    allow_write_tools: bool,
+) -> Vec<McpToolInfo> {
     tools::CATALOG
         .iter()
-        .map(|t| McpToolInfo {
-            name: t.name.into(),
-            description: t.description.into(),
-            write: t.write,
-            enabled: permissions.is_enabled(workspace, t.name),
+        .map(|t| {
+            let enabled = permissions.is_enabled(workspace, t.name);
+            McpToolInfo {
+                name: t.name.into(),
+                description: t.description.into(),
+                write: t.write,
+                enabled,
+                effective: enabled && (!t.write || allow_write_tools),
+            }
         })
         .collect()
 }
@@ -146,10 +155,25 @@ mod tests {
         let ws: WorkspaceId = "ws-1".parse().expect("id");
         let mut p = Permissions::default();
         p.set(&ws, "read_note", false);
-        let infos = tool_infos(&p, &ws);
+        let infos = tool_infos(&p, &ws, false);
         assert_eq!(infos.len(), 13);
-        assert!(!infos.iter().find(|i| i.name == "read_note").expect("t").enabled);
-        assert!(infos.iter().find(|i| i.name == "search_notes").expect("t").enabled);
+        let read_note = infos.iter().find(|i| i.name == "read_note").expect("t");
+        assert!(!read_note.enabled && !read_note.effective);
+        let search = infos.iter().find(|i| i.name == "search_notes").expect("t");
+        assert!(search.enabled && search.effective);
+        let write_tool = infos
+            .iter()
+            .find(|i| i.name == "append_to_note")
+            .expect("t");
+        assert!(write_tool.enabled && !write_tool.effective);
+        let infos_write = tool_infos(&p, &ws, true);
+        assert!(
+            infos_write
+                .iter()
+                .find(|i| i.name == "append_to_note")
+                .expect("t")
+                .effective
+        );
     }
 
     #[test]
@@ -160,7 +184,10 @@ mod tests {
             Path::new("/data/mcp-permissions.json"),
         );
         let v: serde_json::Value = serde_json::from_str(&json).expect("json");
-        assert_eq!(v["mcpServers"]["researchos"]["command"], "/app/researchos-mcp");
+        assert_eq!(
+            v["mcpServers"]["researchos"]["command"],
+            "/app/researchos-mcp"
+        );
         assert_eq!(
             v["mcpServers"]["researchos"]["args"],
             serde_json::json!([

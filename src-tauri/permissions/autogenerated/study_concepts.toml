@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-study-concepts"
+description = "Enables the study_concepts command without any pre-configured scope."
+commands.allow = ["study_concepts"]
+
+[[permission]]
+identifier = "deny-study-concepts"
+description = "Denies the study_concepts command without any pre-configured scope."
+commands.deny = ["study_concepts"]

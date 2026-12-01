@@ -780,6 +780,59 @@ fn create_note_rejects_bad_input() {
     assert_eq!(bad("???", None).expect("ok").id.as_str(), "notes/untitled");
 }
 
+#[test]
+fn nested_note_folders_persist_even_when_empty_and_links_use_full_paths() {
+    let (dir, idx) = workspace(&[]);
+    let courses = idx.create_note_folder(None, " courses ").expect("courses");
+    let english = idx
+        .create_note_folder(Some(&courses), "english-c1")
+        .expect("course");
+    let vocab = idx
+        .create_note_folder(Some(&english), "Vocabulario por temas")
+        .expect("vocab");
+    let exercises = idx
+        .create_note_folder(Some(&english), "ejercicios")
+        .expect("exercises");
+    assert_eq!(vocab, "courses/english-c1/Vocabulario-por-temas");
+    let note = idx
+        .create_note(&NoteCreate {
+            title: "Viajes".into(),
+            folder: Some(vocab.clone()),
+        })
+        .expect("note");
+    assert!(dir.path().join(&exercises).is_dir());
+    assert!(
+        idx.create_note_folder(Some(&english), "ejercicios")
+            .is_err()
+    );
+    for name in ["..", ".git", "a/b", "a\\b", "LPT1", "target", "a."] {
+        assert!(idx.create_note_folder(None, name).is_err(), "{name}");
+    }
+    let exercises_note = idx
+        .create_note(&NoteCreate {
+            title: "Viajes".into(),
+            folder: Some(exercises.clone()),
+        })
+        .expect("second note with the same title");
+    assert_ne!(note.id, exercises_note.id);
+    assert_eq!(
+        idx.resolve(&format!("{}#^vuelos|vuelos", note.id))
+            .expect("resolve"),
+        Some(note.id)
+    );
+    drop(idx);
+    let reopened = Index::open(dir.path()).expect("reopen");
+    let empty = reopened
+        .create_note_folder(Some(&english), "gramática")
+        .expect("empty folder");
+    drop(reopened);
+    let reopened = Index::open(dir.path()).expect("reopen");
+    assert_eq!(
+        reopened.note_folders().expect("folders"),
+        vec![courses, english, vocab, exercises, empty]
+    );
+}
+
 // ---------------------------------------------------------------------------------------
 // .bib indexing
 // ---------------------------------------------------------------------------------------

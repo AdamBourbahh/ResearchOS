@@ -58,7 +58,7 @@ export function linkAt(tokens: readonly LinkToken[], pos: number): LinkToken | n
 export function splitTarget(target: string): { page: string; heading: string | null; alias: string | null } {
   const bar = target.indexOf("|");
   const alias = bar === -1 ? null : target.slice(bar + 1);
-  const rest = bar === -1 ? target : target.slice(0, bar);
+  const rest = bar === -1 ? target : target.slice(0, bar).trimEnd().replace(/\\+$/, "");
   const hash = rest.indexOf("#");
   return { page: (hash === -1 ? rest : rest.slice(0, hash)).trim(), heading: hash === -1 ? null : rest.slice(hash + 1).trim(), alias };
 }

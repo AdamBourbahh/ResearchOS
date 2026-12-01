@@ -90,6 +90,7 @@ export class NoteSession {
   private s: DocState;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  private pending: Promise<void> | null = null;
 
   constructor(
     private readonly id: string,
@@ -127,15 +128,35 @@ export class NoteSession {
   /** Save now (Ctrl+S, pane close). No-op unless there is something to save. */
   async save(): Promise<void> {
     clearTimeout(this.timer);
+    if (this.pending) return this.pending;
     if (this.s.status !== "dirty" && this.s.status !== "error") return;
+    this.pending = this.write();
+    try {
+      await this.pending;
+    } finally {
+      this.pending = null;
+    }
+    if (this.s.status === "dirty") {
+      if (this.disposed) await this.save();
+      else this.schedule();
+    }
+  }
+
+  async flushBeforeFileChange(): Promise<void> {
+    await this.save();
+    while (this.s.status === "dirty") await this.save();
+    if (this.s.status !== "clean") {
+      throw new Error(`Save or resolve changes in "${this.id}" before changing workspace files.`);
+    }
+  }
+
+  private async write(): Promise<void> {
     this.dispatch({ type: "saveStarted" });
     try {
       const text = this.hooks.getText();
       const saved = await this.deps.write({ id: this.id, text, baseMtime: this.s.force ? null : this.s.mtime });
       const effect = this.dispatch({ type: "saved", mtime: saved.mtime });
       this.hooks.onSaved(saved, text);
-      if (this.s.status === "dirty" && !this.disposed) this.schedule();
-      else if (this.s.status === "dirty") await this.save();
       if (effect === "recheck" && !this.disposed) await this.externalChanged();
     } catch (e) {
       const conflict = isIpcError(e) && e.code === "conflict";

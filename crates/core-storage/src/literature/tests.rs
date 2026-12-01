@@ -406,7 +406,7 @@ fn managed_bib_passes_provider_tex_through_and_escapes_only_hazards() {
         tags: Vec::new(),
         added: 0,
     };
-    let bib = managed_bib(&paper);
+    let bib = core_parse::format_bibtex(&paper);
     assert!(
         bib.contains(r#"title = {Schr\"odinger bridges for {BERT}},"#),
         "{bib}"
@@ -422,7 +422,7 @@ fn managed_bib_passes_provider_tex_through_and_escapes_only_hazards() {
         Some(r"Uses fast $\mathcal{O}(n)$ on C:\data")
     );
     paper.title = r"Unbalanced {set and trailing \".into();
-    let bib = managed_bib(&paper);
+    let bib = core_parse::format_bibtex(&paper);
     assert!(
         bib.contains(r"title = {Unbalanced \{set and trailing \textbackslash{}},"),
         "{bib}"
@@ -431,8 +431,6 @@ fn managed_bib_passes_provider_tex_through_and_escapes_only_hazards() {
         core_parse::parse_bibtex(&bib).entries[0].title,
         r"Unbalanced {set and trailing \"
     );
-    assert!(tex_balanced(r"a \{ {b} \}"));
-    assert!(!tex_balanced("} {"));
 }
 
 #[test]

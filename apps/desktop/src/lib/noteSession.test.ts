@@ -154,6 +154,32 @@ describe("NoteSession", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it("flushes changes made during an in-flight save before a file operation", async () => {
+    let finish!: (saved: NoteSaved) => void;
+    write.mockReturnValueOnce(new Promise<NoteSaved>((resolve) => { finish = resolve; }));
+    const s = make();
+    text = "first";
+    s.edit();
+    void s.save();
+    text = "latest";
+    s.edit();
+    const beforeMove = s.flushBeforeFileChange();
+    expect(write).toHaveBeenCalledTimes(1);
+    finish({ id: "n", title: "N", mtime: 2 });
+    await beforeMove;
+    expect(write).toHaveBeenLastCalledWith({ id: "n", text: "latest", baseMtime: 2 });
+    expect(s.state.status).toBe("clean");
+  });
+
+  it("blocks a file operation when saving would overwrite an external change", async () => {
+    write.mockRejectedValueOnce({ code: "conflict", message: "changed" });
+    const s = make();
+    text = "mine";
+    s.edit();
+    await expect(s.flushBeforeFileChange()).rejects.toThrow("Save or resolve changes");
+    expect(s.state.status).toBe("conflict");
+  });
+
   it("conflict: stops autosaving, Keep mine overwrites with baseMtime null", async () => {
     write.mockRejectedValueOnce({ code: "conflict", message: "changed" });
     const s = make();

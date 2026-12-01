@@ -1,7 +1,8 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { ensureSyntaxTree } from "@codemirror/language";
 import { searchKeymap, search } from "@codemirror/search";
-import { Annotation, Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Transaction, type Extension, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, keymap, type KeyBinding } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
 import type { NoteContent } from "../bindings/NoteContent";
@@ -15,14 +16,19 @@ import { noteRead, noteWrite } from "../ipc/notes";
 import { emitApp, registerFlush, subscribeApp } from "../lib/bus";
 import { diffRange } from "../lib/diff";
 import { detectEol, type Eol } from "../lib/eol";
-import { linkAt } from "../lib/links";
+import { embedTypeOf, linkAt } from "../lib/links";
+import { findNoteSection, paragraphAnchor } from "../lib/noteAnchors";
 import { followLink } from "../lib/noteActions";
 import { NoteSession } from "../lib/noteSession";
+import { workbenchVisible } from "../lib/workbenchVisibility";
 import { useDocStatus } from "../stores/docStatus";
 import { useEditorPrefs } from "../stores/editorPrefs";
 import { usePanes } from "../stores/panes";
-import { reportError } from "../stores/toast";
+import { notify, reportError } from "../stores/toast";
+import { useUi } from "../stores/ui";
 import { useWorkspace } from "../stores/workspace";
+import { BacklinksIcon, CopyIcon } from "./Icons";
+import { NoteLinkForm } from "./NoteLinkForm";
 
 /** Transactions we dispatch ourselves (disk text going in) must not count as user edits. */
 const FromDisk = Annotation.define<boolean>();
@@ -33,17 +39,37 @@ const withoutGlobal = (map: readonly KeyBinding[]): KeyBinding[] =>
   map.filter((b) => ![b.key, b.win, b.linux, b.mac].some((k) => k !== undefined && GLOBAL_KEYS.has(k)));
 
 interface Props { leafId: string; content: NoteContent }
+interface LinkDraft { doc: Text; from: number; to: number; label: string }
+
+function paragraphAt(state: EditorState, position: number) {
+  const tree = ensureSyntaxTree(state, position, 40);
+  for (let node = tree?.resolveInner(position, -1) ?? null; node; node = node.parent) {
+    if (node.name === "Paragraph") return node;
+  }
+  for (let node = tree?.resolveInner(position, 1) ?? null; node; node = node.parent) {
+    if (node.name === "Paragraph") return node;
+  }
+  return null;
+}
+
+function canFollow(target: string) {
+  const embed = embedTypeOf(target);
+  return workbenchVisible.lab || (embed !== "chart" && embed !== "hypothesis");
+}
 
 export default function NoteEditor({ leafId, content }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const sessionRef = useRef<NoteSession | null>(null);
   const vimRef = useRef(new Compartment());
+  const fileEditRef = useRef(new Compartment());
   const [conflict, setConflict] = useState(false);
+  const [draft, setDraft] = useState<LinkDraft | null>(null);
   const noteId = content.id;
   const vim = useEditorPrefs((s) => s.vim);
   const reveal = usePanes((s) => s.reveal);
   const focused = usePanes((s) => s.focusedId === leafId);
+  const filesBusy = useUi((s) => s.noteFilesBusy);
 
   useEffect(() => {
     const parent = host.current;
@@ -97,6 +123,7 @@ export default function NoteEditor({ leafId, content }: Props) {
       markdownHighlight,
       editorTheme,
       livePreview,
+      fileEditRef.current.of([]),
       closeBrackets(),
       autocompletion({ override: [linkSource], icons: false, maxRenderedOptions: 20 }),
       search({ top: true }),
@@ -104,8 +131,8 @@ export default function NoteEditor({ leafId, content }: Props) {
         { key: "Mod-s", preventDefault: true, run: () => (void session.save(), true) },
         { key: "Mod-Enter", run: (view) => {
           const token = linkAt(parsedLinks(view.state), view.state.selection.main.head);
-          if (!token) return false;
-          void followLink(token);
+          if (!token || !canFollow(token.target)) return false;
+          void followLink(token, noteId);
           return true;
         } },
         ...closeBracketsKeymap,
@@ -119,9 +146,9 @@ export default function NoteEditor({ leafId, content }: Props) {
           const mark = e.target instanceof Element ? e.target.closest(".cm-wikilink, .cm-transclude, .cm-cite") : null;
           const pos = mark ? view.posAtDOM(mark) : view.posAtCoords({ x: e.clientX, y: e.clientY });
           const tok = pos === null ? null : linkAt(parsedLinks(view.state), pos);
-          if (!tok) return false;
+          if (!tok || !canFollow(tok.target)) return false;
           e.preventDefault();
-          void followLink(tok);
+          void followLink(tok, noteId);
           return true;
         },
       }),
@@ -147,7 +174,7 @@ export default function NoteEditor({ leafId, content }: Props) {
         viewRef.current?.dispatch({ effects: refreshEmbeds.of(null) });
       }
     });
-    const unflush = registerFlush(() => session.save());
+    const unflush = registerFlush(() => session.save(), () => session.flushBeforeFileChange());
     // the cached text may predate edits made on disk while this note was closed
     void session.externalChanged();
 
@@ -181,17 +208,97 @@ export default function NoteEditor({ leafId, content }: Props) {
   }, [vim]);
 
   useEffect(() => {
+    viewRef.current?.dispatch({ effects: fileEditRef.current.reconfigure([
+      EditorState.readOnly.of(filesBusy), EditorView.editable.of(!filesBusy),
+    ]) });
+  }, [filesBusy]);
+
+  useEffect(() => {
     const view = viewRef.current;
     if (!view || !reveal || reveal.noteId !== noteId || !focused) return;
     const doc = view.state.doc;
-    const pos = reveal.at === "end" ? doc.length : doc.line(Math.min(Math.max(1, reveal.at), doc.lines)).from;
+    const section = typeof reveal.at === "object" ? reveal.at.section : null;
+    const lineNumber = section ? findNoteSection(doc.toString(), section) : reveal.at;
+    if (lineNumber === undefined) notify(`Section "${section}" was not found`);
+    const line = doc.line(typeof lineNumber === "number" ? Math.min(Math.max(1, lineNumber), doc.lines) : 1);
+    const paragraph = section?.startsWith("^") && lineNumber !== undefined ? paragraphAt(view.state, line.to) : null;
+    const pos = reveal.at === "end" ? doc.length : paragraph?.from ?? line.from;
     view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: reveal.at === "end" ? "end" : "center" }) });
     view.focus();
     usePanes.getState().clearReveal(reveal.nonce);
   }, [reveal, focused, noteId]);
 
+  function startLink() {
+    const view = viewRef.current;
+    if (!view) return;
+    const { from, to } = view.state.selection.main;
+    const label = view.state.sliceDoc(from, to);
+    if (/[[\]|\r\n]/.test(label)) {
+      notify("Select a word or phrase on one line");
+      return;
+    }
+    setDraft({ doc: view.state.doc, from, to, label });
+  }
+
+  function closeLink() {
+    setDraft(null);
+    viewRef.current?.focus();
+  }
+
+  function insertLink(link: string) {
+    const view = viewRef.current;
+    if (!view || !draft || useUi.getState().noteFilesBusy) return;
+    if (draft.doc === view.state.doc) {
+      view.dispatch({
+        changes: { from: draft.from, to: draft.to, insert: link },
+        selection: { anchor: draft.from + link.length },
+        userEvent: "input",
+      });
+    } else {
+      notify("The note changed. Select the text again.");
+    }
+    closeLink();
+  }
+
+  async function copyParagraph() {
+    const view = viewRef.current;
+    if (!view) return;
+    const paragraph = paragraphAt(view.state, view.state.selection.main.head);
+    if (!paragraph) {
+      notify("Place the cursor in a Markdown paragraph");
+      return;
+    }
+    const last = view.state.doc.lineAt(paragraph.to);
+    const following = last.number < view.state.doc.lines ? view.state.doc.line(last.number + 1).text : "";
+    const existing = paragraphAnchor.exec(last.text)?.[1]
+      ?? (/^[ \t]*\^([\w-]+)[ \t]*$/.exec(following)?.[1]);
+    let marker = existing;
+    if (!marker) {
+      marker = `p-${crypto.randomUUID().slice(0, 13)}`;
+      const end = last.from + last.text.trimEnd().length;
+      view.dispatch({ changes: { from: end, insert: ` ^${marker}` }, userEvent: "input" });
+    }
+    const link = `[[${noteId}#^${marker}]]`;
+    try {
+      await navigator.clipboard.writeText(link);
+      notify("Paragraph link copied");
+      if (!existing) void sessionRef.current?.save();
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 flex-wrap gap-1 border-b border-line px-2 py-1">
+        <button type="button" disabled={filesBusy} aria-expanded={!!draft} title="Link selected text to a note, heading or paragraph"
+          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-dim hover:bg-hover hover:text-fg"
+          onClick={draft ? closeLink : startLink}><BacklinksIcon /> Insert link</button>
+        <button type="button" disabled={filesBusy} title="Copy a link to the paragraph at the cursor"
+          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-dim hover:bg-hover hover:text-fg"
+          onClick={() => void copyParagraph()}><CopyIcon /> Copy paragraph link</button>
+      </div>
+      {draft && <NoteLinkForm initialLabel={draft.label} onInsert={insertLink} onClose={closeLink} />}
       {conflict && (
         <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-warn/50 bg-raised px-3 py-1.5 text-sm">
           <span className="size-1.5 shrink-0 rounded-full bg-warn" aria-hidden="true" />
