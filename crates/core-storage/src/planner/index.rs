@@ -68,6 +68,39 @@ pub(crate) fn write_task(tx: &Connection, n: &NoteRow) -> Result<()> {
     Ok(())
 }
 
+/// Resolve checklist links whose target note was not indexed yet when the task was written.
+/// The walk order of a scan is filesystem-dependent (alphabetical on NTFS, hashed on ext4),
+/// so the indexer calls this once every note of a batch is in `note_keys`.
+pub(crate) fn resolve_pending_links(tx: &Connection) -> Result<()> {
+    let pending: Vec<(String, i64, String)> = tx
+        .prepare_cached(
+            "SELECT note_id, pos, text FROM task_checklist
+             WHERE link IS NULL AND instr(text, '[[') > 0",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let mut resolve = tx.prepare_cached(
+        "SELECT note_id FROM note_keys WHERE key = ?1 ORDER BY rank, note_id LIMIT 1",
+    )?;
+    let mut update =
+        tx.prepare_cached("UPDATE task_checklist SET link = ?3 WHERE note_id = ?1 AND pos = ?2")?;
+    for (note_id, pos, text) in pending {
+        let Some(target) = wikilink_target(&text) else {
+            continue;
+        };
+        let link: Option<String> = resolve
+            .query_row(params![note::target_key(target)], |r| r.get(0))
+            .ok();
+        if let Some(link) = link {
+            update.execute(params![note_id, pos, link])?;
+        }
+    }
+    Ok(())
+}
+
 fn parse_status(s: &str) -> TaskStatus {
     match s {
         "done" => TaskStatus::Done,

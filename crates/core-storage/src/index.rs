@@ -423,6 +423,7 @@ impl Index {
                 None => {}
             }
         }
+        crate::planner::resolve_pending_links(&tx)?;
         tx.commit()?;
         if changed.is_empty() {
             progress(0, 0);
@@ -567,6 +568,7 @@ impl Index {
                 None => {}
             }
         }
+        crate::planner::resolve_pending_links(&tx)?;
         tx.commit()?;
         drop(writer);
 

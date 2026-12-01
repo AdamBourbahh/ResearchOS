@@ -35,7 +35,7 @@ pub use files::{
 pub use import::{MAX_BACKUP_BYTES, import_lockedin};
 pub use taskops::{get_task, list_tasks, quick_add, quick_parse, set_task_status, upsert_task};
 
-pub(crate) use index::write_task;
+pub(crate) use index::{resolve_pending_links, write_task};
 pub(crate) use taskfile::{TaskRow, parse_task};
 
 /// Workspace-relative folder prefix of task files; only these are indexed as tasks.

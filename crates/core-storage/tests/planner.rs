@@ -148,6 +148,41 @@ fn indexer_fills_task_tables_and_cache_reads_match_file_reads() {
 }
 
 #[test]
+fn checklist_links_resolve_regardless_of_scan_order() {
+    let dir = folder();
+    let w = ws("a");
+    let linking = |title: &str, target: &str| TaskUpsert {
+        title: Some(title.into()),
+        checklist: Some(vec![ChecklistItem {
+            text: format!("[[{target}]]"),
+            done: false,
+            link: None,
+        }]),
+        ..TaskUpsert::default()
+    };
+    planner::upsert_task(dir.path(), &w, &linking("Alpha", "Zulu")).expect("alpha");
+    let zulu = task(dir.path(), &w, "Zulu", None);
+    let idx = Index::open(dir.path()).expect("open");
+    idx.full_scan(&mut |_, _| {}).expect("scan");
+    let linked = |id: &str| {
+        count(
+            dir.path(),
+            &format!("SELECT COUNT(*) FROM task_checklist WHERE link = '{id}'"),
+        )
+    };
+    assert_eq!(linked(zulu.id.as_str()), 1);
+
+    // A target created after the linking task is picked up by the incremental path.
+    planner::upsert_task(dir.path(), &w, &linking("Bravo", "Yankee")).expect("bravo");
+    idx.apply_changes(&[dir.path().join("planner/tasks/bravo.md")])
+        .expect("apply bravo");
+    let yankee = task(dir.path(), &w, "Yankee", None);
+    idx.apply_changes(&[dir.path().join("planner/tasks/yankee.md")])
+        .expect("apply yankee");
+    assert_eq!(linked(yankee.id.as_str()), 1);
+}
+
+#[test]
 fn stale_cache_falls_back_to_files() {
     let dir = folder();
     let w = ws("a");
