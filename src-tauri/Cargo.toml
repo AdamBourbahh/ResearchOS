@@ -22,8 +22,12 @@ core-literature = { path = "../crates/core-literature" }
 core-agents = { path = "../crates/core-agents" }
 core-mcp = { path = "../crates/core-mcp" }
 core-learning = { path = "../crates/core-learning", features = ["capsule"] }
+core-planner = { path = "../crates/core-planner" }
 tauri = { version = "~2.12.7", features = [] }
 tauri-plugin-dialog = "2.8.4"
+tauri-plugin-notification = "2.8.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+iana-time-zone = "0.1.65"
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true

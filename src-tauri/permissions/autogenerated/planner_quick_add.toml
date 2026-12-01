@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-planner-quick-add"
+description = "Enables the planner_quick_add command without any pre-configured scope."
+commands.allow = ["planner_quick_add"]
+
+[[permission]]
+identifier = "deny-planner-quick-add"
+description = "Denies the planner_quick_add command without any pre-configured scope."
+commands.deny = ["planner_quick_add"]

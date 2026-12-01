@@ -1036,6 +1036,26 @@ pub async fn mcp_set_tool(state: AppStateRef<'_>, name: String, enabled: bool) -
     .await
 }
 
+/// Grants or revokes the app-side approval that MCP write tools need in addition to the
+/// workspace's own `agentRules.allowWriteTools` (a cloned workspace cannot self-approve).
+#[tauri::command]
+pub async fn mcp_write_approve(state: AppStateRef<'_>, approved: bool) -> Cmd<McpStatus> {
+    let ws = workspace_handles(&state)?;
+    let app_data_dir = state.app_data_dir.clone();
+    blocking(move || {
+        let cfg = fresh_config(&ws.root, &ws.fallback)?;
+        let permissions_path = mcp_permissions_path(&app_data_dir);
+        core_mcp::permissions::set_write_approved(&permissions_path, &ws.id, approved)?;
+        Ok(build_mcp_status(
+            &app_data_dir,
+            &ws.id,
+            &ws.root,
+            cfg.agent_rules.allow_write_tools,
+        )?)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

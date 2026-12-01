@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-planner-import-lockedin"
+description = "Enables the planner_import_lockedin command without any pre-configured scope."
+commands.allow = ["planner_import_lockedin"]
+
+[[permission]]
+identifier = "deny-planner-import-lockedin"
+description = "Denies the planner_import_lockedin command without any pre-configured scope."
+commands.deny = ["planner_import_lockedin"]

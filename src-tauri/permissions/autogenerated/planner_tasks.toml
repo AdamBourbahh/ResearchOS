@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-planner-tasks"
+description = "Enables the planner_tasks command without any pre-configured scope."
+commands.allow = ["planner_tasks"]
+
+[[permission]]
+identifier = "deny-planner-tasks"
+description = "Denies the planner_tasks command without any pre-configured scope."
+commands.deny = ["planner_tasks"]

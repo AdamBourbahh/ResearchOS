@@ -8,6 +8,7 @@ mod knowledge;
 mod lab;
 mod learning;
 mod literature;
+mod planner;
 mod state;
 
 use std::sync::{Arc, OnceLock};
@@ -40,6 +41,7 @@ pub fn run() {
     trace("run");
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             trace("setup");
             // Smoke runs use their own app data so they never alter the user's workspace history.
@@ -73,6 +75,7 @@ pub fn run() {
                 *state.boot.lock() = Some(handle);
             }
             app.manage(state);
+            planner::start_reminders(app.handle().clone());
             trace("setup done");
             Ok(())
         })
@@ -153,6 +156,28 @@ pub fn run() {
             agents::cli_write,
             agents::mcp_set_tool,
             agents::mcp_status,
+            agents::mcp_write_approve,
+            planner::notify_settings_get,
+            planner::notify_settings_set,
+            planner::planner_block_delete,
+            planner::planner_block_upsert,
+            planner::planner_focus_log,
+            planner::planner_focus_stats,
+            planner::planner_grade_delete,
+            planner::planner_grade_summaries,
+            planner::planner_grade_upsert,
+            planner::planner_grades,
+            planner::planner_ics_export,
+            planner::planner_import_lockedin,
+            planner::planner_quick_add,
+            planner::planner_quick_parse,
+            planner::planner_subjects,
+            planner::planner_subjects_save,
+            planner::planner_task_set_status,
+            planner::planner_task_upsert,
+            planner::planner_tasks,
+            planner::planner_today,
+            planner::planner_week,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-planner-grade-upsert"
+description = "Enables the planner_grade_upsert command without any pre-configured scope."
+commands.allow = ["planner_grade_upsert"]
+
+[[permission]]
+identifier = "deny-planner-grade-upsert"
+description = "Denies the planner_grade_upsert command without any pre-configured scope."
+commands.deny = ["planner_grade_upsert"]

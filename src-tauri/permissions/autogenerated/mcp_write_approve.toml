@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-write-approve"
+description = "Enables the mcp_write_approve command without any pre-configured scope."
+commands.allow = ["mcp_write_approve"]
+
+[[permission]]
+identifier = "deny-mcp-write-approve"
+description = "Denies the mcp_write_approve command without any pre-configured scope."
+commands.deny = ["mcp_write_approve"]

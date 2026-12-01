@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-planner-quick-parse"
+description = "Enables the planner_quick_parse command without any pre-configured scope."
+commands.allow = ["planner_quick_parse"]
+
+[[permission]]
+identifier = "deny-planner-quick-parse"
+description = "Denies the planner_quick_parse command without any pre-configured scope."
+commands.deny = ["planner_quick_parse"]

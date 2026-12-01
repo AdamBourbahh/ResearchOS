@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-planner-grade-delete"
+description = "Enables the planner_grade_delete command without any pre-configured scope."
+commands.allow = ["planner_grade_delete"]
+
+[[permission]]
+identifier = "deny-planner-grade-delete"
+description = "Denies the planner_grade_delete command without any pre-configured scope."
+commands.deny = ["planner_grade_delete"]
