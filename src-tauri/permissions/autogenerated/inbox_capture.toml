@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-inbox-capture"
+description = "Enables the inbox_capture command without any pre-configured scope."
+commands.allow = ["inbox_capture"]
+
+[[permission]]
+identifier = "deny-inbox-capture"
+description = "Denies the inbox_capture command without any pre-configured scope."
+commands.deny = ["inbox_capture"]

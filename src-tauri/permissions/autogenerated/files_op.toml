@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-files-op"
+description = "Enables the files_op command without any pre-configured scope."
+commands.allow = ["files_op"]
+
+[[permission]]
+identifier = "deny-files-op"
+description = "Denies the files_op command without any pre-configured scope."
+commands.deny = ["files_op"]

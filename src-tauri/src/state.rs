@@ -297,6 +297,8 @@ pub struct AppState {
     pub sink: EventSink,
     /// Workspace opened from the command line at startup, still in progress.
     pub boot: Mutex<Option<std::thread::JoinHandle<()>>>,
+    /// Global Inbox workspace, created on first use (see files.rs).
+    pub inbox: std::sync::OnceLock<Arc<core_storage::Inbox>>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -334,6 +336,7 @@ impl AppState {
             commands: Mutex::new(Vec::new()),
             sink: EventSink::default(),
             boot: Mutex::new(None),
+            inbox: std::sync::OnceLock::new(),
         }
     }
     #[cfg(test)]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-inbox-file-to"
+description = "Enables the inbox_file_to command without any pre-configured scope."
+commands.allow = ["inbox_file_to"]
+
+[[permission]]
+identifier = "deny-inbox-file-to"
+description = "Denies the inbox_file_to command without any pre-configured scope."
+commands.deny = ["inbox_file_to"]

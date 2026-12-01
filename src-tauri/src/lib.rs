@@ -4,6 +4,7 @@
 mod agents;
 mod commands;
 mod data;
+mod files;
 mod knowledge;
 mod lab;
 mod learning;
@@ -178,6 +179,17 @@ pub fn run() {
             planner::planner_tasks,
             planner::planner_today,
             planner::planner_week,
+            files::files_duplicates,
+            files::files_list,
+            files::files_op,
+            files::files_open_external,
+            files::files_preview,
+            files::files_reveal,
+            files::files_tags,
+            files::files_tags_set,
+            files::inbox_capture,
+            files::inbox_file_to,
+            files::inbox_list,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

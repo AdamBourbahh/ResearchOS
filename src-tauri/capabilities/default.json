@@ -103,6 +103,17 @@
     "allow-planner-task-upsert",
     "allow-planner-tasks",
     "allow-planner-today",
-    "allow-planner-week"
+    "allow-planner-week",
+    "allow-files-duplicates",
+    "allow-files-list",
+    "allow-files-op",
+    "allow-files-open-external",
+    "allow-files-preview",
+    "allow-files-reveal",
+    "allow-files-tags",
+    "allow-files-tags-set",
+    "allow-inbox-capture",
+    "allow-inbox-file-to",
+    "allow-inbox-list"
   ]
 }

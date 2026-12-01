@@ -58,7 +58,7 @@ pub type UnixMillis = i64;
 
 /// Version of the SQLite cache schema in `schema/schema.sql` (`PRAGMA user_version`).
 /// A mismatch on open means: drop the cache and rebuild from files.
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 
 pub use files::{
     DuplicateGroup, FileEntry, FileKind, FileListQuery, FileOp, FileOpResult, FilePreview, FileTo,

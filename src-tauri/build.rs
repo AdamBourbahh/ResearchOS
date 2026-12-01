@@ -101,6 +101,17 @@ fn main() {
             "planner_tasks",
             "planner_today",
             "planner_week",
+            "files_duplicates",
+            "files_list",
+            "files_op",
+            "files_open_external",
+            "files_preview",
+            "files_reveal",
+            "files_tags",
+            "files_tags_set",
+            "inbox_capture",
+            "inbox_file_to",
+            "inbox_list",
         ]));
     if let Err(e) = tauri_build::try_build(attrs) {
         panic!("tauri build failed: {e:#}");
