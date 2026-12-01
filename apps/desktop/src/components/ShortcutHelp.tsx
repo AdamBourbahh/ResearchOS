@@ -7,6 +7,7 @@ import { useUi } from "../stores/ui";
 const OTHER: readonly [string, string][] = [
   ["Ctrl+K", "Command palette"],
   ["Ctrl+Shift+N", "Quick add task (also: type + in the palette)"],
+  ["Ctrl+Shift+I", "Quick capture to the Inbox"],
   ["Ctrl+N", "New note"],
   ["Ctrl+B", "Toggle notes sidebar"],
   ["Ctrl+Shift+E", "Collapse or expand navigation"],

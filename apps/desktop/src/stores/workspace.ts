@@ -11,9 +11,11 @@ import {
   indexStatus, workspaceCreate, workspaceCurrent, workspaceEvents, workspaceForget, workspaceList, workspaceOpen,
 } from "../ipc/workspace";
 import { emitApp, flushAll } from "../lib/bus";
+import { withoutInbox } from "../lib/inbox/workspace";
 import { useAgent } from "./agent";
 import { useAgentContext } from "./agentContext";
 import { useCli } from "./cli";
+import { useFiles } from "./files";
 import { usePanes } from "./panes";
 import { resetPlannerStores } from "./plannerReset";
 import { reportError } from "./toast";
@@ -55,6 +57,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     useAgentContext.getState().clear();
     useCli.setState({ templates: [], loaded: false });
     resetPlannerStores();
+    useFiles.getState().reset();
     useUi.getState().setWelcomeOpen(false);
     useUi.setState({ noteFolder: null, newNoteOpen: false });
     set({ current: ws, notes: [], stats: null, indexer: IDLE });
@@ -91,7 +94,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
 
     refreshRecents: async () => {
       try {
-        set({ recents: await workspaceList() });
+        set({ recents: withoutInbox(await workspaceList()) });
       } catch (e) {
         reportError(e);
       }

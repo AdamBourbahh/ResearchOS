@@ -28,7 +28,14 @@ function caption(file: SheetFile, col: number) {
   return file.headers[col] || letter(col);
 }
 
-export function SheetView() {
+interface SheetViewProps {
+  /** Open this workspace CSV as soon as it is set (Files pane preview / "open as sheet"). */
+  initialPath?: string | null;
+  /** Called once `initialPath` has been handed to the loader. */
+  onOpened?: () => void;
+}
+
+export function SheetView({ initialPath = null, onOpened }: SheetViewProps = {}) {
   const [file, setFile] = useState<SheetFile | null>(null);
   const [order, setOrder] = useState(EMPTY_ORDER);
   const [offset, setOffset] = useState(0);
@@ -56,6 +63,13 @@ export function SheetView() {
     estimateSize: () => ROW_HEIGHT,
     overscan: 10,
   });
+
+  useEffect(() => {
+    if (!initialPath) return;
+    void pick(initialPath);
+    onOpened?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open once per requested path
+  }, [initialPath]);
 
   function resetView() {
     setOffset(0);

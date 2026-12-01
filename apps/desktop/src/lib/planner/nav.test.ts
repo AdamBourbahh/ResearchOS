@@ -15,6 +15,25 @@ describe("planner wiring", () => {
     for (const id of ["planner.today", "planner.tasks", "planner.schedule", "planner.focus", "planner.grades", "planner.settings", "planner.quickAdd", "focus.start", "focus.stop"]) expect(ids).toContain(id);
   });
 
+  it("registers the Files and Inbox commands for the palette", () => {
+    const ids = COMMANDS.map((c) => c.id);
+    for (const id of ["files.open", "files.duplicates", "inbox.open", "inbox.capture"]) expect(ids).toContain(id);
+  });
+
+  it("binds Ctrl+Shift+I to quick capture", () => {
+    const e = { ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, key: "I" };
+    expect(resolveCommand(e)).toBe("inbox.capture");
+    expect(BINDINGS.filter((b) => b.commandId === "inbox.capture")).toHaveLength(1);
+  });
+
+  it("opens Files and Inbox as planner panes", () => {
+    let s = initialPaneState();
+    s = openPlanner(s, "files");
+    s = openPlanner(s, "inbox");
+    expect(leaves(s.root).map((l) => l.content?.kind)).toEqual(["files", "inbox"]);
+    expect(PLANNER_KINDS).toEqual(expect.arrayContaining(["files", "inbox"]));
+  });
+
   it("binds Ctrl+Shift+N to quick add without disturbing Ctrl+N", () => {
     const e = { ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, key: "N" };
     expect(resolveCommand(e)).toBe("planner.quickAdd");

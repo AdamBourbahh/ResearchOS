@@ -129,3 +129,31 @@ export const HelpIcon = () => (
 export const PanelLeftIcon = () => (
   <Svg><path d="M6 3.4L10.6 8 6 12.6" /></Svg>
 );
+
+export const FilesIcon = () => (
+  <Svg><path d="M2 4.2A1.2 1.2 0 0 1 3.2 3h2.4l1.2 1.4h6A1.2 1.2 0 0 1 14 5.6v6.2a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8z" /><path d="M2 7h12" /></Svg>
+);
+export const InboxIcon = () => (
+  <Svg><path d="M2.2 9.2l1.7-5a1 1 0 0 1 1-.7h6.2a1 1 0 0 1 1 .7l1.7 5v2.6a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1z" /><path d="M2.2 9.2h3.4l.6 1.4h3.6l.6-1.4h3.4" /></Svg>
+);
+export const FileIcon = () => (
+  <Svg><path d="M4 2.2h5l3 3v8a.8.8 0 0 1-.8.8H4a.8.8 0 0 1-.8-.8V3A.8.8 0 0 1 4 2.2z" /><path d="M9 2.2v3h3" /></Svg>
+);
+export const GridIcon = () => (
+  <Svg><rect x="2.5" y="2.5" width="4.2" height="4.2" rx=".8" /><rect x="9.3" y="2.5" width="4.2" height="4.2" rx=".8" /><rect x="2.5" y="9.3" width="4.2" height="4.2" rx=".8" /><rect x="9.3" y="9.3" width="4.2" height="4.2" rx=".8" /></Svg>
+);
+export const ListIcon = () => (
+  <Svg><path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" /></Svg>
+);
+export const LinkIcon = () => (
+  <Svg><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.6.6" /><path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.6-.6" /></Svg>
+);
+export const TagIcon = () => (
+  <Svg><path d="M2.5 2.5h5l6 6-5 5-6-6z" /><path d="M5.2 5.2h.01" /></Svg>
+);
+export const ExternalIcon = () => (
+  <Svg><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9v3.5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1H7" /></Svg>
+);
+export const TextIcon = () => (
+  <Svg><path d="M3 4h10M3 7h10M3 10h6" /></Svg>
+);

@@ -9,7 +9,7 @@ import { useSchedule } from "./schedule";
 import { useToasts } from "./toast";
 
 const block: ScheduleBlock = { id: "b1", subject: "Maths", kind: "class", title: null, room: null, day: 1, start: "10:00", end: "11:00", from: null, until: null, component: null, task: null };
-const occ: BlockOccurrence = { workspace: "w1", block, date: "2025-03-03", startsAt: 1000, endsAt: 2000 };
+const occ: BlockOccurrence = { workspace: "w1", block, subjectColor: null, date: "2025-03-03", startsAt: 1000, endsAt: 2000 };
 
 beforeEach(() => {
   Object.values(ipc).forEach((f) => f.mockReset());

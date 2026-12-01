@@ -28,6 +28,15 @@ describe("navigation chords", () => {
     expect(run.mock.calls).toEqual([["planner.tasks"], ["planner.today"]]);
   });
 
+  it("g d opens Files, g i opens the Inbox, and Data moved to g v", () => {
+    for (const key of ["d", "i", "v"]) {
+      press("g");
+      press(key);
+    }
+    expect(run.mock.calls).toEqual([["files.open"], ["inbox.open"], ["data.sheet"]]);
+    expect(NAV_ITEMS.find((i) => i.id === "data")?.chord).toBe("v");
+  });
+
   it("has one unique chord per rail entry", () => {
     const keys = NAV_ITEMS.map((i) => i.chord);
     expect(new Set(keys).size).toBe(keys.length);

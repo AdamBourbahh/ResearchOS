@@ -54,7 +54,7 @@ describe("palette store", () => {
     expect(searchQuery).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
     expect(searchQuery).toHaveBeenCalledTimes(1);
-    expect(searchQuery.mock.calls[0]?.[0]).toMatchObject({ text: "abc", kinds: ["note", "paper", "sota", "command"] });
+    expect(searchQuery.mock.calls[0]?.[0]).toMatchObject({ text: "abc", kinds: ["note", "paper", "sota", "command", "run", "hypothesis"] });
   });
 
   it("moves the selection with wrap-around", () => {

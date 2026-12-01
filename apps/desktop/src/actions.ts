@@ -3,7 +3,9 @@ import { nf } from "./lib/format";
 import { pickFolder } from "./ipc/workspace";
 import { clock } from "./lib/planner/dates";
 import { remaining, PHASE_LABEL } from "./lib/planner/pomodoro";
+import { useFiles } from "./stores/files";
 import { useFocus } from "./stores/focus";
+import { useInbox } from "./stores/inbox";
 import { useEditorPrefs } from "./stores/editorPrefs";
 import { usePalette } from "./stores/palette";
 import { usePanes } from "./stores/panes";
@@ -43,6 +45,21 @@ export function runCommand(id: string): void {
     case "planner.grades":
     case "planner.settings":
       if (hasWorkspace) panes.showPlanner(id.slice("planner.".length) as PlannerKind);
+      break;
+    case "files.open":
+      if (hasWorkspace) panes.showPlanner("files");
+      break;
+    case "files.duplicates":
+      if (hasWorkspace) {
+        panes.showPlanner("files");
+        void useFiles.getState().showDuplicates();
+      }
+      break;
+    case "inbox.open":
+      if (hasWorkspace) panes.showPlanner("inbox");
+      break;
+    case "inbox.capture":
+      useInbox.getState().setCaptureOpen(true);
       break;
     case "planner.quickAdd":
       if (hasWorkspace) usePalette.getState().show("+ ");

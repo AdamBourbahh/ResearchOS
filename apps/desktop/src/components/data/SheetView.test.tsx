@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SheetFile } from "../../bindings/SheetFile";
 import { SheetView } from "./SheetView";
 
@@ -13,9 +13,18 @@ vi.mock("@tanstack/react-virtual", () => ({
 }));
 
 const file: SheetFile = { path: "experiments/measurements.csv", revision: "v1", headers: ["Quantity", "Price", "Total"], rowCount: 80 };
+/**
+ * Page requests are debounced by 120 ms. React commits state set by a resolved promise only when the
+ * surrounding act() exits, so each round commits what the previous one resolved and then runs the new
+ * debounce timer: open -> commit file -> timer -> page request -> commit rows.
+ */
+async function settle() {
+  for (let round = 0; round < 3; round++) await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+}
 
 describe("CSV workbench", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     vi.resetAllMocks();
     ipc.openSheet.mockResolvedValue(file);
     ipc.sheetPage.mockImplementation(({ offset, revision, order }) => Promise.resolve({
@@ -25,10 +34,13 @@ describe("CSV workbench", () => {
     ipc.saveSheet.mockResolvedValue({ ...file, revision: "v2" });
   });
 
+  afterEach(() => { vi.useRealTimers(); });
+
   it("uses the source row number, preserves the raw formula and refreshes after saving", async () => {
     render(<SheetView />);
     fireEvent.click(screen.getByRole("button", { name: "Open CSV…" }));
-    const formula = await screen.findByRole("button", { name: "Edit cell C2" });
+    await settle();
+    const formula = screen.getByRole("button", { name: "Edit cell C2" });
     expect(formula).toHaveTextContent("21");
     expect(formula).toHaveAttribute("title", "=A2*B2");
     fireEvent.click(screen.getByRole("button", { name: "Edit cell A2" }));
@@ -36,19 +48,23 @@ describe("CSV workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply cell" }));
     expect(screen.getByRole("button", { name: "Edit cell A2" })).toHaveTextContent("6");
     fireEvent.click(screen.getByRole("button", { name: "Save changes (1)" }));
-    await waitFor(() => expect(ipc.saveSheet).toHaveBeenCalledWith(file, [{ row: 0, column: 0, value: "6" }]));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Edit cell C2" })).toHaveTextContent("42"));
+    await settle();
+    expect(ipc.saveSheet).toHaveBeenCalledWith(file, [{ row: 0, column: 0, value: "6" }]);
+    expect(screen.getByRole("button", { name: "Edit cell C2" })).toHaveTextContent("42");
   });
 
   it("advances using the actual page length and resets the offset when filtering", async () => {
     render(<SheetView />);
     fireEvent.click(screen.getByRole("button", { name: "Open CSV…" }));
-    await screen.findByRole("button", { name: "Edit cell A2" });
+    await settle();
+    expect(screen.getByRole("button", { name: "Edit cell A2" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    await waitFor(() => expect(ipc.sheetPage).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 1 })));
+    await settle();
+    expect(ipc.sheetPage).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 1 }));
     fireEvent.change(screen.getByRole("textbox", { name: "Filter CSV rows" }), { target: { value: "sample" } });
-    await waitFor(() => expect(ipc.sheetPage).toHaveBeenLastCalledWith(expect.objectContaining({
+    await settle();
+    expect(ipc.sheetPage).toHaveBeenLastCalledWith(expect.objectContaining({
       offset: 0, order: expect.objectContaining({ filter: "sample" }),
-    })));
+    }));
   });
 });

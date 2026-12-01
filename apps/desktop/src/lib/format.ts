@@ -14,3 +14,11 @@ export function relTime(ms: number, now = Date.now()): string {
   if (h < 24) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
 }
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** `2026-12-01 14:05` in local time (tabular, sortable by eye). */
+export function dateTime(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}

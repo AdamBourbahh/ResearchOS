@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { useInbox } from "../stores/inbox";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { useUi } from "../stores/ui";
 import { useWorkspace } from "../stores/workspace";
@@ -9,6 +11,9 @@ import { StatusBar } from "./StatusBar";
 import { TopBar } from "./TopBar";
 
 export function Shell() {
+  useEffect(() => {
+    void useInbox.getState().load();
+  }, []);
   const sidebar = useUi((s) => s.sidebarOpen);
   const root = useWorkspace((s) => s.current?.root);
   useFocusEngine();

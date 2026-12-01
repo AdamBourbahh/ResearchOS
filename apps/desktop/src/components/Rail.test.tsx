@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../ipc/planner", () => ({}));
@@ -7,6 +7,7 @@ vi.mock("../ipc/workspace", () => ({ workspaceList: vi.fn(), workspaceCurrent: v
 
 import { NAV_ITEMS } from "../lib/planner/nav";
 import { leaves } from "../lib/paneTree";
+import { useInbox } from "../stores/inbox";
 import { usePanes } from "../stores/panes";
 import { useUi } from "../stores/ui";
 import { useWorkspace } from "../stores/workspace";
@@ -25,11 +26,35 @@ beforeEach(() => {
 });
 
 describe("navigation rail", () => {
-  it("lists every area, without Files or Inbox yet, in the planned order", () => {
+  it("lists every area, Files and Inbox included, in the planned order", () => {
     render(<Rail />);
     const labels = within(screen.getByRole("navigation", { name: "Primary" })).getAllByRole("button").map((b) => b.getAttribute("data-nav")).filter(Boolean);
-    expect(labels).toEqual(["today", "tasks", "schedule", "focus", "grades", "notes", "library", "lab", "study", "data", "graph", "agents", "cli", "settings"]);
+    expect(labels).toEqual(["today", "tasks", "schedule", "focus", "grades", "notes", "library", "lab", "study", "data", "graph", "files", "inbox", "agents", "cli", "settings"]);
     expect(NAV_ITEMS.map((i) => i.id)).toEqual(labels);
+  });
+
+  it("opens Files and Inbox panes from the rail", () => {
+    render(<Rail />);
+    fireEvent.click(screen.getByTestId("nav-files"));
+    expect(focusedKind()).toBe("files");
+    expect(screen.getByTestId("nav-files")).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByTestId("nav-inbox"));
+    expect(focusedKind()).toBe("inbox");
+  });
+
+  it("shows the number of Inbox items waiting, capped at 99+", () => {
+    useInbox.setState({ items: [] });
+    const { rerender } = render(<Rail />);
+    expect(screen.queryByTestId("nav-inbox-badge")).toBeNull();
+    act(() => useInbox.setState({ items: Array.from({ length: 3 }, (_, i) => ({ path: `i${i}`, name: `i${i}`, kind: "text", source: "text", added: 0, tags: [], summary: null })) }));
+    expect(screen.getByTestId("nav-inbox-badge")).toHaveTextContent("3");
+    expect(screen.getByTestId("nav-inbox")).toHaveTextContent("Inbox");
+    act(() => useInbox.setState({ items: Array.from({ length: 120 }, (_, i) => ({ path: `i${i}`, name: `i${i}`, kind: "text", source: "text", added: 0, tags: [], summary: null })) }));
+    expect(screen.getByTestId("nav-inbox-badge")).toHaveTextContent("99+");
+    act(() => useUi.setState({ railExpanded: false }));
+    rerender(<Rail />);
+    expect(screen.getByRole("button", { name: "Inbox (120 waiting)" })).toBeInTheDocument();
+    useInbox.setState({ items: [] });
   });
 
   it("opens each planner area in a pane and marks it current", () => {

@@ -5,7 +5,7 @@ import { formatShortcut } from "../keymap";
 
 export interface FileEntry { path: string; directory: boolean }
 export interface FileDialog { action: "rename" | "move" | "trash"; entry: FileEntry }
-export interface FileMenuAction { label: string; shortcut?: string; disabled?: boolean; danger?: boolean; run: () => void }
+export interface FileMenuAction { id?: string; label: string; shortcut?: string; disabled?: boolean; danger?: boolean; run: () => void }
 
 export const parentOf = (path: string) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : null;
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -46,7 +46,7 @@ export function NoteFileMenu({ x, y, actions, close }: {
       className="fixed z-50 grid w-48 gap-0.5 rounded-md border border-line-strong bg-raised p-1 shadow-xl"
       style={{ left: Math.max(4, Math.min(x, window.innerWidth - 196)), top: Math.max(4, Math.min(y, window.innerHeight - actions.length * 28 - 14)) }}>
       {actions.map((action) => (
-        <button key={action.label} type="button" role="menuitem" disabled={action.disabled}
+        <button key={action.label} type="button" role="menuitem" disabled={action.disabled} data-testid={action.id ? `menu-${action.id}` : undefined}
           className={`flex h-7 items-center justify-between gap-2 rounded px-2 text-left text-xs outline-none hover:bg-hover focus:bg-hover disabled:opacity-40 ${action.danger ? "text-warn" : "text-fg"}`}
           onClick={() => { close(); action.run(); }}>
           {action.label}

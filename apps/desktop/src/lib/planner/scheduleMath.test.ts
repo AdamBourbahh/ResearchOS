@@ -68,7 +68,7 @@ describe("schedule math", () => {
   });
 
   it("patches every occurrence of the edited block into its new weekday", () => {
-    const occ = (workspace: string, id: string, date: string): BlockOccurrence => ({ workspace, block: block({ id }), date, startsAt: 0, endsAt: 1 });
+    const occ = (workspace: string, id: string, date: string): BlockOccurrence => ({ workspace, block: block({ id }), subjectColor: null, date, startsAt: 0, endsAt: 1 });
     const week = "2025-03-03";
     const list = [occ("w1", "b1", "2025-03-04"), occ("w2", "b1", "2025-03-04")];
     const out = patchOccurrences(list, "w1", block({ day: 4, start: "08:00", end: "09:00" }), week, addDays);

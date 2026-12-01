@@ -5,6 +5,8 @@ import type { SearchHit } from "../bindings/SearchHit";
 
 const searchQuery = vi.hoisted(() => vi.fn());
 const noteRead = vi.hoisted(() => vi.fn());
+const filesList = vi.hoisted(() => vi.fn());
+vi.mock("../ipc/files", () => ({ filesList, filesTags: vi.fn().mockResolvedValue([]) }));
 vi.mock("../ipc/search", () => ({ searchQuery }));
 vi.mock("../ipc/notes", () => ({ noteRead, notesList: vi.fn() }));
 vi.mock("../ipc/workspace", () => ({
@@ -14,6 +16,7 @@ vi.mock("../ipc/workspace", () => ({
 }));
 
 import { useAgentContext } from "../stores/agentContext";
+import { useFiles } from "../stores/files";
 import { usePalette } from "../stores/palette";
 import { usePanes } from "../stores/panes";
 import { useTheme } from "../stores/theme";
@@ -35,24 +38,24 @@ describe("Palette", () => {
     useAgentContext.setState({ chips: [] });
   });
 
-  it("Ctrl+Enter opens the selected result when agent controls are hidden", async () => {
+  it("Ctrl+Enter pins the selected result to the agent context instead of opening it", async () => {
     const user = userEvent.setup();
     render(<Palette />);
     usePalette.getState().show();
     await screen.findByText("Commands");
     await user.keyboard("{ArrowDown}{Control>}{Enter}{/Control}");
-    await waitFor(() => expect(noteRead).toHaveBeenCalledWith("lab/beta"));
-    expect(useAgentContext.getState().chips).toEqual([]);
-    expect(usePalette.getState().open).toBe(false);
+    await waitFor(() => expect(useAgentContext.getState().chips).toHaveLength(1));
+    expect(useAgentContext.getState().chips[0]?.target).toEqual({ type: "note", id: "lab/beta" });
+    expect(noteRead).not.toHaveBeenCalled();
   });
 
-  it("hides agent pin controls and their shortcut hint", async () => {
+  it("shows agent pin controls and their shortcut hint", async () => {
     render(<Palette />);
     usePalette.getState().show();
     await screen.findByRole("listbox");
     await screen.findByText("Commands");
-    expect(screen.queryByRole("button", { name: /pin.+agent/i })).toBeNull();
-    expect(screen.queryByText(/pin to agent/i)).toBeNull();
+    expect(screen.getAllByRole("button", { name: /pin.+agent/i })).toHaveLength(2);
+    expect(screen.getByText(/pin to agent/i)).toBeInTheDocument();
   });
 
   it("opens, groups results by kind and highlights title matches", async () => {
@@ -85,6 +88,24 @@ describe("Palette", () => {
     await screen.findByText("Commands");
     await user.keyboard("{ArrowUp}{Enter}");
     await waitFor(() => expect(useTheme.getState().theme).toBe("light"));
+  });
+
+  it("a file hit opens the Files pane and selects that path, without a pin button", async () => {
+    const file = { path: "papers/a.pdf", name: "a.pdf", kind: "pdf", size: 1, modified: 0, tags: [], children: null };
+    filesList.mockImplementation(async (q: { kinds: string[] }) => (q.kinds.includes("folder") ? [] : [file]));
+    searchQuery.mockResolvedValue([{ kind: "note", refId: "file:papers/a.pdf", title: "a.pdf", snippet: null, titleMatches: [], score: 9 }]);
+    const user = userEvent.setup();
+    render(<Palette />);
+    usePalette.getState().show();
+    expect(await screen.findByText("Files")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /pin/i })).toBeNull();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(usePalette.getState().open).toBe(false));
+    const root = usePanes.getState().root;
+    expect(root.type === "leaf" && root.content).toEqual({ kind: "files" });
+    await waitFor(() => expect([...useFiles.getState().sel.selected]).toEqual(["papers/a.pdf"]));
+    expect(useFiles.getState().folder).toBe("papers");
+    expect(noteRead).not.toHaveBeenCalled();
   });
 
   it("Escape closes", async () => {

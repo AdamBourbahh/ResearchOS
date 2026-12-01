@@ -48,6 +48,8 @@ export const plannerImportLockedin = (workspace: Ws, path: string, dryRun: boole
   call<ImportReport>("planner_import_lockedin", { workspace, path, dryRun });
 export const notifySettingsGet = () => call<NotifySettings>("notify_settings_get");
 export const notifySettingsSet = (settings: NotifySettings) => call<NotifySettings>("notify_settings_set", { settings });
+/** Shows one desktop notification now (checks that the OS allows them). */
+export const notifyTest = () => call<void>("notify_test");
 
 /** Native picker for a Locked-In JSON export; null when cancelled. */
 export async function pickLockedInJson(): Promise<string | null> {

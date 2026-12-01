@@ -28,7 +28,10 @@ const FocusPane = lazy(() => import("./planner/FocusPane"));
 const GradesPane = lazy(() => import("./planner/GradesPane"));
 const SettingsPane = lazy(() => import("./planner/SettingsPane"));
 
-const PLANNER_TITLE: Record<PlannerKind, string> = { today: "Today", tasks: "Tasks", schedule: "Schedule", focus: "Focus", grades: "Grades", settings: "Settings" };
+const FilesPane = lazy(() => import("./files/FilesPane"));
+const InboxPane = lazy(() => import("./inbox/InboxPane"));
+
+const PLANNER_TITLE: Record<PlannerKind, string> = { today: "Today", tasks: "Tasks", schedule: "Schedule", focus: "Focus", grades: "Grades", settings: "Settings", files: "Files", inbox: "Inbox" };
 const isPlanner = (kind: string | undefined): kind is PlannerKind => PLANNER_KINDS.some((k) => k === kind);
 
 export function PaneTree() {
@@ -153,6 +156,10 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
           <Suspense fallback={<Loading />}><GradesPane /></Suspense>
         ) : content?.kind === "settings" ? (
           <Suspense fallback={<Loading />}><SettingsPane /></Suspense>
+        ) : content?.kind === "files" ? (
+          <Suspense fallback={<Loading />}><FilesPane /></Suspense>
+        ) : content?.kind === "inbox" ? (
+          <Suspense fallback={<Loading />}><InboxPane /></Suspense>
         ) : content?.kind === "data" ? (
           <Suspense fallback={<Loading />}><DataPane tab={content.tab} leafId={leaf.id} /></Suspense>
         ) : content?.kind === "study" ? (

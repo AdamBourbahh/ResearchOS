@@ -7,6 +7,7 @@ import { highlightSegments } from "../lib/highlight";
 import { chipFromHit } from "../lib/chips";
 import { workbenchVisible } from "../lib/workbenchVisibility";
 import { useAgentContext } from "../stores/agentContext";
+import { useFiles } from "../stores/files";
 import { isQuickAdd, quickAddText, usePalette } from "../stores/palette";
 import { QuickPreview, submitQuickAdd } from "./planner/QuickAdd";
 import { usePanes } from "../stores/panes";
@@ -23,19 +24,28 @@ const KIND_LABEL: Record<SearchHit["kind"], string> = {
   command: "Commands",
 };
 
+/** Search hits for workspace files carry a `file:<workspace-relative path>` ref. */
+export const FILE_REF = "file:";
+export const isFileHit = (hit: Pick<SearchHit, "refId">): boolean => hit.refId.startsWith(FILE_REF);
+const kindLabel = (hit: SearchHit): string => (isFileHit(hit) ? "Files" : KIND_LABEL[hit.kind]);
+
 export function activateHit(hit: SearchHit): void {
   usePalette.getState().hide();
-  if (hit.kind === "command") runCommand(hit.refId);
+  if (isFileHit(hit)) {
+    usePanes.getState().showPlanner("files");
+    void useFiles.getState().reveal(hit.refId.slice(FILE_REF.length));
+  } else if (hit.kind === "command") runCommand(hit.refId);
   else if (hit.kind === "note") void usePanes.getState().openNote(hit.refId);
   else if (hit.kind === "run") usePanes.getState().showLab("runs",hit.refId);
   else if (hit.kind === "hypothesis") usePanes.getState().showLab("hypotheses",hit.refId);
   else if (hit.kind === "paper") usePanes.getState().showLiterature({ type: "paper", key: hit.refId });
   else if (hit.kind === "sota") usePanes.getState().showLiterature({ type: "sota", id: hit.refId });
-  else notify(`${KIND_LABEL[hit.kind]} get a viewer in a later phase.`);
+  else notify(`${kindLabel(hit)} get a viewer in a later phase.`);
 }
 
 /** "Pin to agent context": adds the hit as a context chip without leaving the palette. */
 export function pinHit(hit: SearchHit): boolean {
+  if (isFileHit(hit)) return false;
   const chip = chipFromHit(hit);
   if (!chip) return false;
   useAgentContext.getState().pin(chip);
@@ -118,7 +128,7 @@ function PaletteDialog() {
             const sc = h.kind === "command" ? shortcutFor(h.refId) : null;
             return (
               <li key={`${h.kind}:${h.refId}`} role="presentation">
-                {h.kind !== prev?.kind && <div className="px-3.5 pb-0.5 pt-2 text-2xs text-faint">{KIND_LABEL[h.kind]}</div>}
+                {kindLabel(h) !== (prev ? kindLabel(prev) : null) && <div className="px-3.5 pb-0.5 pt-2 text-2xs text-faint">{kindLabel(h)}</div>}
                 <div
                   id={`hit-${i}`}
                   role="option"
@@ -140,7 +150,7 @@ function PaletteDialog() {
                     </span>
                     {h.snippet && <span className="ml-2 text-sm text-faint">{h.snippet}</span>}
                   </span>
-                  {workbenchVisible.agent && h.kind !== "command" && (
+                  {workbenchVisible.agent && h.kind !== "command" && !isFileHit(h) && (
                     <button
                       type="button"
                       tabIndex={-1}

@@ -1,6 +1,6 @@
 import { workbenchVisible } from "../workbenchVisibility";
 
-export type NavIcon = "today" | "tasks" | "schedule" | "focus" | "grades" | "notes" | "library" | "lab" | "study" | "data" | "graph" | "agents" | "cli" | "settings";
+export type NavIcon = "today" | "tasks" | "schedule" | "focus" | "grades" | "notes" | "library" | "lab" | "study" | "data" | "graph" | "files" | "inbox" | "agents" | "cli" | "settings";
 export type NavGroup = "plan" | "work" | "tools" | "system";
 
 export interface NavItem {
@@ -15,9 +15,11 @@ export interface NavItem {
   /** Pane kinds that mark this entry as current. */
   kinds: readonly string[];
   workbench?: keyof typeof workbenchVisible;
+  /** Live count shown on the rail entry. */
+  badge?: "inbox";
 }
 
-/** Rail entries in display order. New areas (Files, Inbox, ...) are appended here, nothing else changes. */
+/** Rail entries in display order. New areas are appended here, nothing else changes. */
 const ALL_ITEMS: readonly NavItem[] = [
   { id: "today", label: "Today", title: "Today: current class, due tasks, focus", command: "planner.today", chord: "h", icon: "today", group: "plan", kinds: ["today"] },
   { id: "tasks", label: "Tasks", title: "Tasks grouped by urgency", command: "planner.tasks", chord: "t", icon: "tasks", group: "plan", kinds: ["tasks"] },
@@ -28,8 +30,10 @@ const ALL_ITEMS: readonly NavItem[] = [
   { id: "library", label: "Library", title: "Paper library and SOTA matrices", command: "literature.library", chord: "l", icon: "library", group: "work", kinds: ["literature"] },
   { id: "lab", label: "Lab", title: "Experiments and hypotheses", command: "lab.runs", chord: "b", icon: "lab", group: "work", kinds: ["lab"], workbench: "lab" },
   { id: "study", label: "Study", title: "Review cards and concepts", command: "study.review", chord: "u", icon: "study", group: "work", kinds: ["study"] },
-  { id: "data", label: "Data", title: "CSV sheets and note views", command: "data.sheet", chord: "d", icon: "data", group: "work", kinds: ["data"] },
+  { id: "data", label: "Data", title: "CSV sheets and note views", command: "data.sheet", chord: "v", icon: "data", group: "work", kinds: ["data"] },
   { id: "graph", label: "Graph", title: "Knowledge graph", command: "graph.global", chord: "m", icon: "graph", group: "work", kinds: ["graph"] },
+  { id: "files", label: "Files", title: "Browse, tag and organise workspace files", command: "files.open", chord: "d", icon: "files", group: "work", kinds: ["files"] },
+  { id: "inbox", label: "Inbox", title: "Captured files, links and text waiting to be filed", command: "inbox.open", chord: "i", icon: "inbox", group: "work", kinds: ["inbox"], badge: "inbox" },
   { id: "agents", label: "Agents", title: "Agent Hub", command: "agent.open", chord: "a", icon: "agents", group: "tools", kinds: ["agent"], workbench: "agent" },
   { id: "cli", label: "Terminal", title: "Agent terminal", command: "cli.open", chord: "c", icon: "cli", group: "tools", kinds: ["cli"], workbench: "cli" },
   { id: "settings", label: "Settings", title: "Theme, notifications, import and export", command: "planner.settings", chord: ",", icon: "settings", group: "system", kinds: ["settings"] },

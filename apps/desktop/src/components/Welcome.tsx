@@ -78,7 +78,8 @@ export function Welcome() {
   );
 }
 
-function CreateWorkspace({ onCancel, hasWorkspace }: { onCancel: () => void; hasWorkspace: boolean }) {
+/** Folder, name and kind form; shared by the Welcome screen and first-run onboarding. */
+export function CreateWorkspace({ onCancel, hasWorkspace, backLabel }: { onCancel: () => void; hasWorkspace: boolean; backLabel?: string }) {
   const [root, setRoot] = useState("");
   const [customName, setCustomName] = useState<string | null>(null);
   const [kind, setKind] = useState<WorkspaceKind>("research");
@@ -116,7 +117,7 @@ function CreateWorkspace({ onCancel, hasWorkspace }: { onCancel: () => void; has
       }
     }}>
       <button type="button" className="mb-4 rounded px-1 py-1 text-sm text-dim hover:text-fg" onClick={onCancel} disabled={busy}>
-        ← {hasWorkspace ? "Back to current workspace" : "Back to workspaces"}
+        ← {backLabel ?? (hasWorkspace ? "Back to current workspace" : "Back to workspaces")}
       </button>
       <h1 className="text-[2rem] leading-tight font-semibold tracking-tight">New workspace</h1>
       <form className="mt-5 flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 sm:p-5" onSubmit={(e) => {
@@ -126,20 +127,20 @@ function CreateWorkspace({ onCancel, hasWorkspace }: { onCancel: () => void; has
         <div className="space-y-1.5">
           <label htmlFor="workspace-folder" className="block text-sm font-medium">Folder</label>
           <div className="flex gap-2">
-            <input id="workspace-folder" className={field} value={root} onChange={(e) => setRoot(e.target.value)} placeholder="Choose or paste a folder path" autoFocus disabled={busy} />
-            <button type="button" className={secondary} onClick={() => void browse()} disabled={busy}><FolderIcon /> Browse</button>
+            <input id="workspace-folder" data-testid="workspace-folder" className={field} value={root} onChange={(e) => setRoot(e.target.value)} placeholder="Choose or paste a folder path" autoFocus disabled={busy} />
+            <button type="button" data-testid="workspace-browse" className={secondary} onClick={() => void browse()} disabled={busy}><FolderIcon /> Browse</button>
           </div>
         </div>
         <div className="space-y-1.5">
           <label htmlFor="workspace-name" className="block text-sm font-medium">Name</label>
-          <input id="workspace-name" ref={nameRef} className={field} value={name} onChange={(e) => setCustomName(e.target.value)} disabled={busy} />
+          <input id="workspace-name" data-testid="workspace-name" ref={nameRef} className={field} value={name} onChange={(e) => setCustomName(e.target.value)} disabled={busy} />
         </div>
         <div className="space-y-1.5">
           <p className="text-sm font-medium">Kind</p>
           <Segmented label="Workspace kind" value={kind} options={KINDS} onChange={setKind} disabled={busy} />
         </div>
         <div className="mt-1 flex justify-end">
-          <button type="submit" className={primary} disabled={!canCreate}>{busy ? "Creating…" : "Create workspace"}</button>
+          <button type="submit" data-testid="workspace-create" className={primary} disabled={!canCreate}>{busy ? "Creating…" : "Create workspace"}</button>
         </div>
       </form>
     </section>

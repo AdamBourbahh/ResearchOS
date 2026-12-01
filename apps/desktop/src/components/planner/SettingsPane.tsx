@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { runCommand } from "../../actions";
 import type { NotifySettings } from "../../bindings/NotifySettings";
 import { toIpcError } from "../../ipc/core";
-import { notifySettingsGet, notifySettingsSet, plannerIcsExport } from "../../ipc/planner";
+import { notifySettingsGet, notifySettingsSet, notifyTest, plannerIcsExport } from "../../ipc/planner";
 import { workbenchVisible } from "../../lib/workbenchVisibility";
 import { useTheme, type Theme } from "../../stores/theme";
 import { notify, reportError } from "../../stores/toast";
@@ -128,7 +128,12 @@ function NotifyForm() {
         <span className="w-52 text-dim">Time zone</span>
         <input aria-label="Time zone" value={draft.timezone ?? ""} placeholder="System default, e.g. Europe/Madrid" onChange={(e) => set("timezone", e.target.value)} className={`${field} w-64`} />
       </label>
-      <div><button type="submit" disabled={!dirty || busy} className={btnPrimary}>Save settings</button></div>
+      <div className="flex gap-2">
+        <button type="submit" disabled={!dirty || busy} className={btnPrimary}>Save settings</button>
+        <button type="button" className={btn} onClick={() => void notifyTest().then(() => notify("Test notification sent"), (e) => reportError(toIpcError(e)))}>
+          Send test notification
+        </button>
+      </div>
     </form>
   );
 }
