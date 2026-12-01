@@ -67,7 +67,8 @@ pub enum FilePreview {
     },
     /// Small images as a data URL (cap 8 MB), larger ones `TooLarge`.
     Image {
-        data_url: String,
+        /// data: URL.
+        url: String,
         width: Option<u32>,
         height: Option<u32>,
     },
@@ -81,8 +82,8 @@ pub enum FilePreview {
         path: String,
     },
     TooLarge {
-        #[ts(type = "number")]
-        size: u64,
+        /// File size in KiB (saturating).
+        kilobytes: u32,
     },
     Unsupported {
         kind: FileKind,
@@ -95,11 +96,13 @@ pub enum FilePreview {
 pub enum FileOp {
     Move {
         paths: Vec<String>,
-        to_folder: String,
+        /// Destination folder (workspace-relative).
+        target: String,
     },
     Copy {
         paths: Vec<String>,
-        to_folder: String,
+        /// Destination folder (workspace-relative).
+        target: String,
     },
     Rename {
         path: String,
