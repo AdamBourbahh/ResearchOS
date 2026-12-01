@@ -390,6 +390,21 @@ impl Literature {
         let path = self
             .pdf_path(&paper)
             .ok_or_else(|| StorageError::NotFound(format!("PDF for @{key}")))?;
+        self.open_pdf_handle(path)
+    }
+
+    /// Open any workspace PDF (not only library papers) for the reader, by its
+    /// workspace-relative path. Resolution follows the file manager's rules.
+    pub fn pdf_open_file(&self, rel: &str) -> Result<PdfAsset> {
+        self.check_active()?;
+        let raw = self.index.raw_file(rel)?;
+        if raw.mime != "application/pdf" {
+            return Err(invalid(format!("{rel:?} is not a PDF")));
+        }
+        self.open_pdf_handle(raw.abs)
+    }
+
+    fn open_pdf_handle(&self, path: PathBuf) -> Result<PdfAsset> {
         let mut file = File::open(&path)?;
         let stamp = Stamp::read(file.metadata()?)?;
         if stamp.size == 0 {

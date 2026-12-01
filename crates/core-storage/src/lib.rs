@@ -24,6 +24,7 @@ mod note;
 mod note_files;
 mod note_views;
 pub mod planner;
+pub mod raw;
 pub mod registry;
 mod search;
 #[cfg(feature = "spreadsheet")]

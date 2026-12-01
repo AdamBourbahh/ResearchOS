@@ -129,6 +129,12 @@ pub async fn paper_pdf_open(state: AppStateRef<'_>, key: CiteKey) -> Cmd<PdfAsse
     query(&state, move |lit| lit.pdf_open(&key)).await
 }
 
+/// Any workspace PDF by path; ranges and close go through `paper_pdf_range/close`.
+#[tauri::command]
+pub async fn files_pdf_open(state: AppStateRef<'_>, path: String) -> Cmd<PdfAsset> {
+    query(&state, move |lit| lit.pdf_open_file(&path)).await
+}
+
 #[tauri::command]
 pub async fn paper_pdf_range(
     state: AppStateRef<'_>,

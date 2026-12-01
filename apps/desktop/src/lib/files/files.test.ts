@@ -181,11 +181,18 @@ describe("preview view selection", () => {
   });
 
   it("images, pdf and csv map to their viewers", () => {
-    expect(view("image", "i.png", { type: "image", url: "data:image/png;base64,AA", width: 4, height: 3 })).toEqual({ view: "image", url: "data:image/png;base64,AA", width: 4, height: 3 });
+    expect(view("image", "img/a b.png", { type: "image", path: "img/a b.png", width: 4, height: 3 })).toEqual({ view: "image", url: "wsfile://localhost/img%2Fa%20b.png", width: 4, height: 3 });
     expect(view("pdf", "library/pdf/smith24.pdf", { type: "pdf", path: "library/pdf/smith24.pdf", pages: 12 })).toEqual({ view: "pdf", path: "library/pdf/smith24.pdf", pages: 12, paperKey: "smith24" });
     expect(view("pdf", "scans/a.pdf", { type: "pdf", path: "scans/a.pdf", pages: null })).toMatchObject({ view: "pdf", paperKey: null });
     expect(view("csv", "d.csv", { type: "csv", path: "d.csv" })).toEqual({ view: "csv", path: "d.csv" });
     expect(paperKeyForPdf("x/y.pdf")).toBeNull();
+  });
+
+  it("media stream from the file protocol, archives list entries, binaries show hex", () => {
+    expect(view("video", "talk.mp4", { type: "media", path: "talk.mp4", mime: "video/mp4", video: true })).toEqual({ view: "media", url: "wsfile://localhost/talk.mp4", mime: "video/mp4", video: true });
+    const entries = [{ name: "a.txt", size: 3, directory: false }];
+    expect(view("archive", "a.zip", { type: "archive", entries, total: 9 })).toEqual({ view: "archive", entries, total: 9 });
+    expect(view("other", "x.bin", { type: "hex", text: "00000000  de ad", truncated: true })).toEqual({ view: "hex", text: "00000000  de ad", truncated: true });
   });
 
   it("too large and unsupported fall back to metadata with Open externally", () => {

@@ -19,8 +19,6 @@ pub(crate) const INDEX_TEXT_CAP: usize = 1024 * 1024;
 pub(crate) const MAX_INDEXED_PLAIN_BYTES: u64 = 4 * 1024 * 1024;
 /// Office files larger than this are neither previewed nor indexed.
 pub(crate) const MAX_OFFICE_BYTES: u64 = 50 * 1024 * 1024;
-/// Images above this become `TooLarge`.
-pub(crate) const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 /// Uncompressed size cap of one XML part of an office file (zip-bomb guard).
 const MAX_PART_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ZIP_ENTRIES: usize = 10_000;
@@ -93,8 +91,8 @@ pub(crate) fn kind_for(name: &str, directory: bool) -> FileKind {
         "csv" | "tsv" => FileKind::Csv,
         "bib" => FileKind::Bib,
         "zip" | "7z" | "tar" | "gz" | "tgz" | "rar" | "bz2" | "xz" => FileKind::Archive,
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" => FileKind::Audio,
-        "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" => FileKind::Video,
+        "mp3" | "wav" | "flac" | "ogg" | "oga" | "m4a" | "aac" | "opus" => FileKind::Audio,
+        "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" | "ogv" => FileKind::Video,
         "txt" | "text" | "log" | "rtf" | "markdown" | "rst" | "org" | "ini" | "cfg" => {
             FileKind::Text
         }
@@ -429,21 +427,6 @@ fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// MIME type of an image a webview can render, by file name.
-pub(crate) fn image_mime(name: &str) -> Option<&'static str> {
-    Some(match extension(name)?.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "bmp" => "image/bmp",
-        "svg" => "image/svg+xml",
-        "ico" => "image/x-icon",
-        "avif" => "image/avif",
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -637,7 +620,5 @@ pub(crate) mod tests {
 
         assert_eq!(image_dimensions(b"<svg/>"), None);
         assert_eq!(image_dimensions(b"\x89PNG"), None);
-        assert_eq!(image_mime("a.JPG"), Some("image/jpeg"));
-        assert_eq!(image_mime("a.tiff"), None);
     }
 }

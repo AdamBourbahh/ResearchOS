@@ -152,3 +152,19 @@ describe("agent and cli panes", () => {
     expect(leaves(s.root)).toHaveLength(3);
   });
 });
+
+describe("file viewer pane", () => {
+  it("opens beside the focused note and reuses one viewer for the next file", async () => {
+    const { initialPaneState, openNoteInFocused, openFile, leaves } = await import("./paneTree");
+    let s = openFile(initialPaneState(), "img/a.png", "image");
+    expect(leaves(s.root).map((l) => l.content)).toEqual([{ kind: "file", path: "img/a.png", fileKind: "image" }]);
+    s = openNoteInFocused(initialPaneState(), "n");
+    s = openFile(s, "img/a.png", "image");
+    s = openFile(s, "talk.mp4", "video");
+    expect(leaves(s.root).map((l) => l.content)).toEqual([
+      { kind: "note", id: "n" },
+      { kind: "file", path: "talk.mp4", fileKind: "video" },
+    ]);
+    expect(s.focusedId).toBe(leaves(s.root)[1]?.id);
+  });
+});

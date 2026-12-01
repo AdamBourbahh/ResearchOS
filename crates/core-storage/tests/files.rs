@@ -2,7 +2,9 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
-use core_domain::{FileKind, FileListQuery, FileOp, FilePreview, SearchKind, SearchQuery};
+use core_domain::{
+    ArchiveEntry, FileKind, FileListQuery, FileOp, FilePreview, SearchKind, SearchQuery,
+};
 use core_storage::{Index, StorageError};
 
 fn write(root: &Path, rel: &str, bytes: &[u8]) {
@@ -365,7 +367,7 @@ fn paths_outside_the_workspace_are_rejected_everywhere() {
 }
 
 #[test]
-fn previews_text_images_pdf_csv_office_and_unsupported() {
+fn previews_text_images_pdf_csv_office_and_binary() {
     let temp = tempfile::tempdir().expect("tmp");
     let root = temp.path();
     write(root, "code.rs", b"fn main() {}\n");
@@ -420,36 +422,36 @@ fn previews_text_images_pdf_csv_office_and_unsupported() {
     assert!(truncated && language.is_none());
     assert!(text.len() <= 256 * 1024 && text.len() > 256 * 1024 - 4);
     assert!(text.chars().all(|c| c == 'é'));
-    assert_eq!(
+    assert!(matches!(
         index.preview_file("bin.txt").expect("binary"),
-        FilePreview::Unsupported {
-            kind: FileKind::Text
-        }
-    );
+        FilePreview::Hex { text, truncated: false } if text.starts_with("00000000  61 62 63 00")
+    ));
     assert!(matches!(
         index.preview_file("note.md").expect("note"),
         FilePreview::Text { language: Some(l), .. } if l == "markdown"
     ));
 
-    let FilePreview::Image { url, width, height } = index.preview_file("img/pic.png").expect("png")
-    else {
-        panic!("image expected");
+    let image = |path: &str, width: Option<u32>, height: Option<u32>| FilePreview::Image {
+        path: path.into(),
+        width,
+        height,
     };
-    assert!(url.starts_with("data:image/png;base64,iVBORw0KGgo"));
-    assert_eq!((width, height), (Some(64), Some(32)));
-    assert!(matches!(
+    assert_eq!(
+        index.preview_file("img/pic.png").expect("png"),
+        image("img/pic.png", Some(64), Some(32))
+    );
+    assert_eq!(
         index.preview_file("img/vector.svg").expect("svg"),
-        FilePreview::Image { url, width: None, height: None } if url.starts_with("data:image/svg+xml;base64,")
-    ));
+        image("img/vector.svg", None, None)
+    );
+    // Served by the file protocol: no data-URL size cap any more.
     assert_eq!(
         index.preview_file("img/huge.png").expect("huge"),
-        FilePreview::TooLarge { kilobytes: 8193 }
+        image("img/huge.png", Some(64), Some(32))
     );
     assert_eq!(
         index.preview_file("img/scan.tiff").expect("tiff"),
-        FilePreview::Unsupported {
-            kind: FileKind::Image
-        }
+        image("img/scan.tiff", None, None)
     );
 
     assert_eq!(
@@ -473,10 +475,13 @@ fn previews_text_images_pdf_csv_office_and_unsupported() {
             language: None
         }
     );
+    assert!(matches!(
+        index.preview_file("bundle.zip").expect("broken zip"),
+        FilePreview::Hex { .. }
+    ));
     for (path, kind) in [
         ("old.doc", FileKind::Office),
         ("broken.pptx", FileKind::Office),
-        ("bundle.zip", FileKind::Archive),
         ("folder", FileKind::Folder),
     ] {
         assert_eq!(
@@ -489,6 +494,127 @@ fn previews_text_images_pdf_csv_office_and_unsupported() {
         index.preview_file("missing.txt"),
         Err(StorageError::NotFound(_))
     ));
+}
+
+#[test]
+fn previews_media_archives_and_files_of_unknown_type() {
+    let temp = tempfile::tempdir().expect("tmp");
+    let root = temp.path();
+    write(root, "media/talk.mp4", b"\0\0\0\x18ftypmp42");
+    write(root, "media/song.flac", b"fLaC");
+    write(root, "Makefile", b"all:\n\tcargo build\n");
+    write(root, "data/run.weird", b"step,loss\n1,0.5\n");
+    write(root, "data/blob.bin", &[0xde, 0xad, 0xbe, 0xef, 0x00]);
+    zip(
+        &root.join("bundle.zip"),
+        &[("README.md", "hello"), ("src/main.rs", "fn main() {}")],
+    );
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    let mut header = tar::Header::new_gnu();
+    header.set_size(5);
+    header.set_cksum();
+    tar.append_data(&mut header, "dataset/a.csv", &b"1,2,3"[..])
+        .expect("append");
+    write(
+        root,
+        "dataset.tar.gz",
+        &tar.into_inner().expect("tar").finish().expect("gz"),
+    );
+    let index = open(root);
+
+    assert_eq!(
+        index.preview_file("media/talk.mp4").expect("video"),
+        FilePreview::Media {
+            path: "media/talk.mp4".into(),
+            mime: "video/mp4".into(),
+            video: true
+        }
+    );
+    assert!(matches!(
+        index.preview_file("media/song.flac").expect("audio"),
+        FilePreview::Media { mime, video: false, .. } if mime == "audio/flac"
+    ));
+    assert_eq!(
+        index.preview_file("bundle.zip").expect("zip"),
+        FilePreview::Archive {
+            entries: vec![
+                ArchiveEntry {
+                    name: "README.md".into(),
+                    size: 5,
+                    directory: false
+                },
+                ArchiveEntry {
+                    name: "src/main.rs".into(),
+                    size: 12,
+                    directory: false
+                },
+            ],
+            total: 2
+        }
+    );
+    assert_eq!(
+        index.preview_file("dataset.tar.gz").expect("tgz"),
+        FilePreview::Archive {
+            entries: vec![ArchiveEntry {
+                name: "dataset/a.csv".into(),
+                size: 5,
+                directory: false
+            }],
+            total: 1
+        }
+    );
+    for (path, text) in [
+        ("Makefile", "all:\n\tcargo build\n"),
+        ("data/run.weird", "step,loss\n1,0.5\n"),
+    ] {
+        assert_eq!(
+            index.preview_file(path).expect(path),
+            FilePreview::Text {
+                text: text.into(),
+                truncated: false,
+                language: None
+            }
+        );
+    }
+    assert_eq!(
+        index.preview_file("data/blob.bin").expect("bin"),
+        FilePreview::Hex {
+            text: format!("00000000  de ad be ef 00{}|.....|\n", " ".repeat(36)),
+            truncated: false
+        }
+    );
+}
+
+#[test]
+fn raw_files_resolve_like_every_file_manager_path() {
+    let temp = tempfile::tempdir().expect("tmp");
+    let root = temp.path();
+    write(root, "img/scan.TIF", b"II*\0");
+    write(root, "media/talk.mp4", b"0123456789");
+    let index = open(root);
+    let raw = index.raw_file("media/talk.mp4").expect("raw");
+    assert_eq!(
+        (raw.mime, raw.size, raw.transcode_tiff),
+        ("video/mp4", 10, false)
+    );
+    assert_eq!(
+        core_storage::raw::read_bytes(&raw.abs, 2, 3).expect("bytes"),
+        b"234"
+    );
+    let tiff = index.raw_file("img/scan.TIF").expect("tiff");
+    assert_eq!((tiff.mime, tiff.transcode_tiff), ("image/png", true));
+    for bad in [
+        "img",
+        "../x",
+        "/etc/passwd",
+        ".researchos/cache/index.db",
+        "missing.png",
+    ] {
+        assert!(index.raw_file(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]

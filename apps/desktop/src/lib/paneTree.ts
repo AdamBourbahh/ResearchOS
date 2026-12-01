@@ -1,3 +1,4 @@
+import type { FileKind } from "../bindings/FileKind";
 import type { GraphScope } from "../bindings/GraphScope";
 
 export type SplitDir = "row" | "column";
@@ -22,7 +23,9 @@ export type PaneContent =
   | { kind: "study"; tab: StudyTab }
   | { kind: "data"; tab: DataTab }
   /** A CLI agent terminal; `templateId` null shows the template chooser. */
-  | { kind: "cli"; templateId: string | null };
+  | { kind: "cli"; templateId: string | null }
+  /** Any non-note workspace file (image, PDF, media, archive, text...) in the file viewer. */
+  | { kind: "file"; path: string; fileKind: FileKind };
 export interface PaneLeaf { type: "leaf"; id: string; content: PaneContent | null }
 export interface PaneSplit { type: "split"; id: string; dir: SplitDir; a: PaneNode; b: PaneNode }
 export type PaneNode = PaneLeaf | PaneSplit;
@@ -168,6 +171,14 @@ export function openCli(state: PaneState, templateId: string | null): PaneState 
   const existing = leaves(state.root).find((l) => l.content?.kind === "cli");
   if (existing) return { ...setContent(state, existing.id, { kind: "cli", templateId }), focusedId: existing.id };
   return openBeside(state, { kind: "cli", templateId });
+}
+
+/** Reuse the file viewer pane if one exists, else show the file beside the focused content. */
+export function openFile(state: PaneState, path: string, fileKind: FileKind): PaneState {
+  const content: PaneContent = { kind: "file", path, fileKind };
+  const existing = leaves(state.root).find((l) => l.content?.kind === "file");
+  if (existing) return { ...setContent(state, existing.id, content), focusedId: existing.id };
+  return openBeside(state, content);
 }
 
 export function openStudy(state: PaneState, tab: StudyTab): PaneState {

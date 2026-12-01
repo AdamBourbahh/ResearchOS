@@ -105,6 +105,7 @@ fn main() {
             "files_list",
             "files_op",
             "files_open_external",
+            "files_pdf_open",
             "files_preview",
             "files_reveal",
             "files_tags",

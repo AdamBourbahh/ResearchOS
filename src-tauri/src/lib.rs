@@ -4,6 +4,7 @@
 mod agents;
 mod commands;
 mod data;
+mod file_protocol;
 mod files;
 mod knowledge;
 mod lab;
@@ -43,6 +44,7 @@ pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .register_asynchronous_uri_scheme_protocol(file_protocol::SCHEME, file_protocol::handle)
         .setup(|app| {
             trace("setup");
             // Smoke runs use their own app data so they never alter the user's workspace history.
@@ -124,6 +126,7 @@ pub fn run() {
             literature::paper_detail,
             literature::paper_import,
             literature::paper_pdf_open,
+            literature::files_pdf_open,
             literature::paper_pdf_range,
             literature::paper_pdf_close,
             literature::paper_pdf_find,

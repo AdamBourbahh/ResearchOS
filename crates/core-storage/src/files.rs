@@ -13,7 +13,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use base64::Engine as _;
 use core_domain::{
     DuplicateGroup, FileEntry, FileKind, FileListQuery, FileOp, FileOpResult, FilePreview, NoteId,
     TagCount,
@@ -23,8 +22,8 @@ use rusqlite::params;
 use walkdir::WalkDir;
 
 use crate::extract::{
-    MAX_IMAGE_BYTES, MAX_OFFICE_BYTES, PREVIEW_TEXT_CAP, image_dimensions, image_mime,
-    is_extractable_office, kind_for, language_for, office_text, read_text_capped,
+    MAX_OFFICE_BYTES, PREVIEW_TEXT_CAP, image_dimensions, is_extractable_office, kind_for,
+    language_for, office_text, read_text_capped,
 };
 use crate::file_tags;
 use crate::index::{Index, is_skipped_dir_name, mtime_ms};
@@ -33,6 +32,7 @@ use crate::note::id_for_rel;
 use crate::note_files::{
     Scope, copy_tree, exists, is_structural, join, parts, rename_item, rename_noreplace, same_path,
 };
+use crate::raw;
 use crate::workspace::canonical_path;
 use crate::{Result, StorageError};
 
@@ -41,6 +41,11 @@ const MIN_DUPLICATE_BYTES: u64 = 1024;
 
 fn invalid(message: impl Into<String>) -> StorageError {
     StorageError::Invalid(message.into())
+}
+
+fn hex(abs: &Path) -> Result<FilePreview> {
+    let (text, truncated) = raw::hex_dump(abs)?;
+    Ok(FilePreview::Hex { text, truncated })
 }
 
 fn is_reserved_device(segment: &str) -> bool {
@@ -276,12 +281,35 @@ impl Index {
         let too_large = |size: u64| FilePreview::TooLarge {
             kilobytes: u32::try_from(size.div_ceil(1024)).unwrap_or(u32::MAX),
         };
+        let text_or_hex = |abs: &Path| -> Result<FilePreview> {
+            Ok(match read_text_capped(abs, PREVIEW_TEXT_CAP)? {
+                Some((text, truncated)) => FilePreview::Text {
+                    text,
+                    truncated,
+                    language: language_for(name),
+                },
+                None => hex(abs)?,
+            })
+        };
         Ok(match kind {
-            FileKind::Folder
-            | FileKind::Other
-            | FileKind::Archive
-            | FileKind::Audio
-            | FileKind::Video => FilePreview::Unsupported { kind },
+            FileKind::Folder => FilePreview::Unsupported { kind },
+            FileKind::Other => {
+                if raw::looks_like_text(&entry.abs)? {
+                    text_or_hex(&entry.abs)?
+                } else {
+                    hex(&entry.abs)?
+                }
+            }
+            FileKind::Archive => match raw::archive_entries(&entry.abs, name) {
+                Ok(Some((entries, total))) => FilePreview::Archive { entries, total },
+                Ok(None) | Err(StorageError::Invalid(_)) => hex(&entry.abs)?,
+                Err(error) => return Err(error),
+            },
+            FileKind::Audio | FileKind::Video => FilePreview::Media {
+                path: path.to_owned(),
+                mime: raw::mime_for(name).to_owned(),
+                video: kind == FileKind::Video,
+            },
             FileKind::Csv => FilePreview::Csv {
                 path: path.to_owned(),
             },
@@ -290,29 +318,20 @@ impl Index {
                 pages: self.pdf_pages(path)?,
             },
             FileKind::Note | FileKind::Text | FileKind::Code | FileKind::Bib => {
-                match read_text_capped(&entry.abs, PREVIEW_TEXT_CAP)? {
-                    Some((text, truncated)) => FilePreview::Text {
-                        text,
-                        truncated,
-                        language: language_for(name),
-                    },
-                    None => FilePreview::Unsupported { kind },
-                }
+                text_or_hex(&entry.abs)?
             }
             FileKind::Image => {
-                let Some(mime) = image_mime(name) else {
-                    return Ok(FilePreview::Unsupported { kind });
+                let dimensions = if raw::is_tiff(name) {
+                    if size > raw::MAX_TIFF_BYTES {
+                        return Ok(too_large(size));
+                    }
+                    raw::tiff_dimensions(&entry.abs)
+                } else {
+                    // JPEG frame headers can sit behind large EXIF/ICC blocks.
+                    image_dimensions(&raw::read_bytes(&entry.abs, 0, 512 * 1024)?)
                 };
-                if size > MAX_IMAGE_BYTES {
-                    return Ok(too_large(size));
-                }
-                let bytes = fs::read(&entry.abs)?;
-                let dimensions = image_dimensions(&bytes);
                 FilePreview::Image {
-                    url: format!(
-                        "data:{mime};base64,{}",
-                        base64::engine::general_purpose::STANDARD.encode(&bytes)
-                    ),
+                    path: path.to_owned(),
                     width: dimensions.map(|d| d.0),
                     height: dimensions.map(|d| d.1),
                 }
@@ -333,6 +352,27 @@ impl Index {
                     Err(_) => FilePreview::Unsupported { kind },
                 }
             }
+        })
+    }
+
+    /// A regular file the webview may load through the `wsfile` protocol. Same resolution
+    /// rules as every other file-manager path (no `..`, links or `.researchos`).
+    pub fn raw_file(&self, path: &str) -> Result<raw::RawFile> {
+        let entry = self.resolve_entry(path)?;
+        if entry.directory {
+            return Err(invalid(format!("{path:?} is a folder")));
+        }
+        let name = parts(path).1;
+        let transcode_tiff = raw::is_tiff(name);
+        Ok(raw::RawFile {
+            size: fs::metadata(&entry.abs)?.len(),
+            abs: entry.abs,
+            mime: if transcode_tiff {
+                "image/png"
+            } else {
+                raw::mime_for(name)
+            },
+            transcode_tiff,
         })
     }
 

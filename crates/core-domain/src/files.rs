@@ -65,12 +65,28 @@ pub enum FilePreview {
         truncated: bool,
         language: Option<String>,
     },
-    /// Small images as a data URL (cap 8 MB), larger ones `TooLarge`.
+    /// Image served by the workspace file protocol (`wsfile`); TIFF is transcoded to PNG.
     Image {
-        /// data: URL.
-        url: String,
+        path: String,
         width: Option<u32>,
         height: Option<u32>,
+    },
+    /// Audio or video streamed by the workspace file protocol (HTTP ranges).
+    Media {
+        path: String,
+        mime: String,
+        video: bool,
+    },
+    /// Entries of a zip / tar / tar.gz archive (first `ARCHIVE_PREVIEW_ENTRIES`).
+    Archive {
+        entries: Vec<ArchiveEntry>,
+        /// Number of entries in the archive.
+        total: u32,
+    },
+    /// Hex dump of the first bytes of a binary file nothing else can show.
+    Hex {
+        text: String,
+        truncated: bool,
     },
     /// Open in the existing PDF reader by path.
     Pdf {
@@ -88,6 +104,21 @@ pub enum FilePreview {
     Unsupported {
         kind: FileKind,
     },
+}
+
+/// Archive previews list at most this many entries.
+pub const ARCHIVE_PREVIEW_ENTRIES: usize = 500;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ArchiveEntry {
+    /// Path inside the archive, `/`-separated.
+    pub name: String,
+    /// Uncompressed size in bytes.
+    #[ts(type = "number")]
+    pub size: u64,
+    pub directory: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

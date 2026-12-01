@@ -95,6 +95,27 @@ fn imported_paper(key: &str, doi: &str) -> Paper {
 }
 
 #[test]
+fn any_workspace_pdf_opens_by_path_in_the_reader() {
+    let root = tempfile::tempdir().expect("workspace");
+    fs::create_dir_all(root.path().join("courses/week 1")).expect("mkdir");
+    pdf(
+        &root.path().join("courses/week 1/slides.pdf"),
+        "Lecture one",
+    );
+    fs::write(root.path().join("notes.txt"), "plain").expect("txt");
+    let (_index, lit, _events) = start(root.path());
+    let asset = lit
+        .pdf_open_file("courses/week 1/slides.pdf")
+        .expect("open by path");
+    assert_eq!(lit.pdf_range(&asset.handle, 0, 5).expect("range"), b"%PDF-");
+    lit.pdf_close(&asset.handle);
+    assert!(lit.pdf_range(&asset.handle, 0, 5).is_err());
+    for bad in ["notes.txt", "courses", "../outside.pdf", "missing.pdf"] {
+        assert!(lit.pdf_open_file(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn pdf_index_handle_anchor_and_external_replacement_survive_rebuild() {
     let root = tempfile::tempdir().expect("workspace");
     let external = tempfile::tempdir().expect("imports");

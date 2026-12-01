@@ -1,11 +1,16 @@
+import type { ArchiveEntry } from "../../bindings/ArchiveEntry";
 import type { FileEntry } from "../../bindings/FileEntry";
 import type { FilePreview } from "../../bindings/FilePreview";
 import { nameOf, noteIdOf } from "./path";
+import { fileUrl } from "./url";
 
 /** What the preview panel renders for a `FilePreview` of `entry`. */
 export type PreviewView =
   | { view: "text"; text: string; truncated: boolean; language: string | null; asNote: string | null; extracted: boolean }
   | { view: "image"; url: string; width: number | null; height: number | null }
+  | { view: "media"; url: string; mime: string; video: boolean }
+  | { view: "archive"; entries: ArchiveEntry[]; total: number }
+  | { view: "hex"; text: string; truncated: boolean }
   | { view: "pdf"; path: string; pages: number | null; paperKey: string | null }
   | { view: "csv"; path: string }
   | { view: "meta"; reason: "tooLarge" | "unsupported"; detail: string };
@@ -16,14 +21,17 @@ export function paperKeyForPdf(path: string): string | null {
   return m?.[1] ?? null;
 }
 
-export function previewView(entry: FileEntry, preview: FilePreview): PreviewView {
+export function previewView(entry: Pick<FileEntry, "path" | "kind">, preview: FilePreview): PreviewView {
   switch (preview.type) {
     case "text":
       return {
         view: "text", text: preview.text, truncated: preview.truncated, language: preview.language,
         asNote: entry.kind === "note" ? noteIdOf(entry.path) : null, extracted: entry.kind === "office",
       };
-    case "image": return { view: "image", url: preview.url, width: preview.width, height: preview.height };
+    case "image": return { view: "image", url: fileUrl(preview.path), width: preview.width, height: preview.height };
+    case "media": return { view: "media", url: fileUrl(preview.path), mime: preview.mime, video: preview.video };
+    case "archive": return { view: "archive", entries: preview.entries, total: preview.total };
+    case "hex": return { view: "hex", text: preview.text, truncated: preview.truncated };
     case "pdf": return { view: "pdf", path: preview.path, pages: preview.pages, paperKey: paperKeyForPdf(preview.path) };
     case "csv": return { view: "csv", path: preview.path };
     case "tooLarge": return { view: "meta", reason: "tooLarge", detail: `${nameOf(entry.path)} is ${formatKib(preview.kilobytes)}, too large to preview` };

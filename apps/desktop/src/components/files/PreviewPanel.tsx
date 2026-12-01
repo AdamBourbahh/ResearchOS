@@ -1,18 +1,16 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { FileEntry } from "../../bindings/FileEntry";
 import type { FilePreview } from "../../bindings/FilePreview";
 import { toIpcError } from "../../ipc/core";
 import { filesPreview } from "../../ipc/files";
 import { dateTime } from "../../lib/format";
 import { openEntry, openExternal, revealInExplorer } from "../../lib/files/open";
-import { formatBytes, previewView, type PreviewView } from "../../lib/files/preview";
+import { formatBytes, previewView } from "../../lib/files/preview";
 import { useFiles } from "../../stores/files";
-import { usePanes } from "../../stores/panes";
 import { btn, btnPrimary, Loading, mono } from "../planner/ui";
+import { FileBody } from "./FileBody";
 import { kindLabel } from "./KindIcon";
 import { TagEditor } from "./TagEditor";
-
-const SheetView = lazy(() => import("../data/SheetView").then((m) => ({ default: m.SheetView })));
 
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; preview: FilePreview };
 
@@ -69,74 +67,7 @@ function EntryPreview({ entry }: { entry: FileEntry }) {
           <button type="button" className={btn} onClick={() => revealInExplorer(entry.path)}>Reveal in Explorer</button>
         </div>
       </div>
-      {!folder && (load.state === "loading" ? <Loading /> : load.state === "error" ? <p role="alert" className="px-3 py-2 text-sm text-err">{load.message}</p> : view && <Body entry={entry} view={view} />)}
+      {!folder && (load.state === "loading" ? <Loading /> : load.state === "error" ? <p role="alert" className="px-3 py-2 text-sm text-err">{load.message}</p> : view && <FileBody path={entry.path} name={entry.name} view={view} size="panel" />)}
     </Shell>
-  );
-}
-
-function Body({ entry, view }: { entry: FileEntry; view: PreviewView }) {
-  switch (view.view) {
-    case "text":
-      return (
-        <div>
-          {view.extracted && <p className="px-3 pt-2 text-2xs text-faint">Extracted text</p>}
-          <pre aria-label="Text preview" className="selectable overflow-auto whitespace-pre px-3 py-2 font-mono text-xs leading-5 text-fg">{view.text}</pre>
-          {view.truncated && <p className="px-3 pb-2 text-2xs text-warn">Preview truncated. Open the file to see everything.</p>}
-        </div>
-      );
-    case "image":
-      return <ImagePreview url={view.url} name={entry.name} width={view.width} height={view.height} />;
-    case "pdf":
-      return (
-        <div className="grid gap-2 px-3 py-3 text-sm">
-          <p className="text-dim">{view.pages ? `${view.pages} ${view.pages === 1 ? "page" : "pages"}` : "PDF document"}</p>
-          {view.paperKey ? (
-            <button type="button" className={`${btnPrimary} justify-self-start`} onClick={() => usePanes.getState().showLiterature({ type: "paper", key: view.paperKey as string })}>Open in reader</button>
-          ) : <p className="text-xs text-faint">The built-in reader opens papers from the library. Use Open with default app for this file.</p>}
-        </div>
-      );
-    case "csv":
-      return (
-        <div className="grid gap-2">
-          <div className="h-80 min-h-0 border-b border-line">
-            <Suspense fallback={<Loading />}><SheetView initialPath={view.path} /></Suspense>
-          </div>
-          <button type="button" className={`${btn} mx-3 mb-2 justify-self-start`} onClick={() => useFiles.getState().requestSheet(view.path)}>Open in Data pane</button>
-        </div>
-      );
-    case "meta":
-      return (
-        <div className="grid gap-2 px-3 py-3 text-sm">
-          <p className="text-dim">{view.detail}</p>
-          <button type="button" className={`${btnPrimary} justify-self-start`} onClick={() => openExternal(entry.path)}>Open externally</button>
-        </div>
-      );
-  }
-}
-
-const ZOOMS = [0.25, 0.5, 1, 2, 4] as const;
-
-function ImagePreview({ url, name, width, height }: { url: string; name: string; width: number | null; height: number | null }) {
-  const [zoom, setZoom] = useState<number | "fit">("fit");
-  const step = (d: 1 | -1) => setZoom((z) => {
-    const cur = z === "fit" ? 1 : z;
-    const i = ZOOMS.reduce((best, v, idx) => (Math.abs(v - cur) < Math.abs((ZOOMS[best] ?? 1) - cur) ? idx : best), 0);
-    return ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + d))] ?? 1;
-  });
-  return (
-    <div className="grid gap-1.5 p-3">
-      <div role="toolbar" aria-label="Image zoom" className="flex items-center gap-1 text-xs">
-        <button type="button" className={btn} aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")}>Fit</button>
-        <button type="button" className={btn} onClick={() => setZoom(1)}>100%</button>
-        <button type="button" className={btn} aria-label="Zoom out" onClick={() => step(-1)}>-</button>
-        <button type="button" className={btn} aria-label="Zoom in" onClick={() => step(1)}>+</button>
-        <span className={`${mono} ml-auto text-faint`}>{width && height ? `${width} x ${height}` : ""}{zoom === "fit" ? "" : ` · ${Math.round(zoom * 100)}%`}</span>
-      </div>
-      <div className="max-h-[60vh] overflow-auto rounded border border-line bg-bg">
-        <img src={url} alt={name} draggable={false}
-          style={zoom === "fit" ? undefined : { width: width ? width * zoom : undefined, maxWidth: "none" }}
-          className={zoom === "fit" ? "mx-auto max-h-[56vh] w-auto max-w-full object-contain" : "block"} />
-      </div>
-    </div>
   );
 }

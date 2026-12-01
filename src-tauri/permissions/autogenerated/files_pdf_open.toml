@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-files-pdf-open"
+description = "Enables the files_pdf_open command without any pre-configured scope."
+commands.allow = ["files_pdf_open"]
+
+[[permission]]
+identifier = "deny-files-pdf-open"
+description = "Denies the files_pdf_open command without any pre-configured scope."
+commands.deny = ["files_pdf_open"]

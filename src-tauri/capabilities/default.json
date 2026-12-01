@@ -108,6 +108,7 @@
     "allow-files-list",
     "allow-files-op",
     "allow-files-open-external",
+    "allow-files-pdf-open",
     "allow-files-preview",
     "allow-files-reveal",
     "allow-files-tags",

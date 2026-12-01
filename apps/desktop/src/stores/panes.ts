@@ -1,9 +1,10 @@
 import { create } from "zustand";
+import type { FileKind } from "../bindings/FileKind";
 import type { GraphScope } from "../bindings/GraphScope";
 import type { NoteContent } from "../bindings/NoteContent";
 import { noteRead } from "../ipc/notes";
 import {
-  closePane, focusNext, focusPane, initialPaneState, openAgent, openCli, openGraph, openLab, openLiterature, openNoteBeside, openNoteInFocused, setGraphScope, type AgentTab, type LiteratureView,
+  closePane, focusNext, focusPane, initialPaneState, openAgent, openCli, openFile, openGraph, openLab, openLiterature, openNoteBeside, openNoteInFocused, setGraphScope, type AgentTab, type LiteratureView,
   leaves, openData, openPlanner, openStudy, remapNotePanes, splitFocused, type DataTab, type PaneState, type PlannerKind, type SplitDir, type StudyTab,
 } from "../lib/paneTree";
 import { reportError } from "./toast";
@@ -42,6 +43,7 @@ interface PanesState extends PaneState {
   showStudy: (tab: StudyTab) => void;
   showData: (tab: DataTab) => void;
   showCli: (templateId: string | null) => void;
+  showFile: (path: string, fileKind: FileKind) => void;
   showPlanner: (kind: PlannerKind) => void;
   setGraphScope: (leafId: string, scope: GraphScope) => void;
   remapNotePaths: (from: string, to: string | null, directory: boolean) => Promise<void>;
@@ -94,6 +96,7 @@ export const usePanes = create<PanesState>((set, get) => ({
   showStudy: (tab) => set((s) => openStudy(s, tab)),
   showData: (tab) => set((s) => openData(s, tab)),
   showCli: (templateId) => set((s) => openCli(s, templateId)),
+  showFile: (path, fileKind) => set((s) => openFile(s, path, fileKind)),
   showPlanner: (kind) => set((s) => openPlanner(s, kind)),
   setGraphScope: (leafId, scope) => set((s) => setGraphScope(s, leafId, scope)),
   remapNotePaths: async (from, to, directory) => {

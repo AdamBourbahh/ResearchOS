@@ -2,6 +2,7 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import { lazy, Suspense } from "react";
 import { leaves, PLANNER_KINDS, type PaneLeaf, type PaneNode, type PlannerKind } from "../lib/paneTree";
 import { emitApp } from "../lib/bus";
+import { nameOf } from "../lib/files/path";
 import { formatShortcut } from "../keymap";
 import { runCommand } from "../actions";
 import { useDocStatus } from "../stores/docStatus";
@@ -29,6 +30,7 @@ const GradesPane = lazy(() => import("./planner/GradesPane"));
 const SettingsPane = lazy(() => import("./planner/SettingsPane"));
 
 const FilesPane = lazy(() => import("./files/FilesPane"));
+const FileViewer = lazy(() => import("./files/FileViewer"));
 const InboxPane = lazy(() => import("./inbox/InboxPane"));
 
 const PLANNER_TITLE: Record<PlannerKind, string> = { today: "Today", tasks: "Tasks", schedule: "Schedule", focus: "Focus", grades: "Grades", settings: "Settings", files: "Files", inbox: "Inbox" };
@@ -79,7 +81,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
 
   const planner = content && isPlanner(content.kind) ? content.kind : null;
   const title =
-    planner ? PLANNER_TITLE[planner] : content?.kind === "data" ? "Data" : content?.kind === "study" ? "Study" : content?.kind === "agent" ? "Agent Hub" : content?.kind === "cli" ? "CLI agent" : content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
+    planner ? PLANNER_TITLE[planner] : content?.kind === "file" ? nameOf(content.path) : content?.kind === "data" ? "Data" : content?.kind === "study" ? "Study" : content?.kind === "agent" ? "Agent Hub" : content?.kind === "cli" ? "CLI agent" : content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
       ? content.scope.type === "global"
         ? "Graph"
         : `Graph · ${graphNote?.title ?? content.scope.note}`
@@ -87,7 +89,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
 
   return (
     <section
-      aria-label={planner ? `Pane: ${PLANNER_TITLE[planner].toLowerCase()}` : content?.kind === "data" ? "Pane: data" : content?.kind === "study" ? "Pane: study" : content?.kind === "agent" ? "Pane: agent hub" : content?.kind === "cli" ? "Pane: CLI agent" : content?.kind === "literature" ? "Pane: literature" : content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
+      aria-label={planner ? `Pane: ${PLANNER_TITLE[planner].toLowerCase()}` : content?.kind === "file" ? `Pane: ${nameOf(content.path)}` : content?.kind === "data" ? "Pane: data" : content?.kind === "study" ? "Pane: study" : content?.kind === "agent" ? "Pane: agent hub" : content?.kind === "cli" ? "Pane: CLI agent" : content?.kind === "literature" ? "Pane: literature" : content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
       data-focused={focused}
       onMouseDownCapture={() => focus(leaf.id)}
       onFocusCapture={() => focus(leaf.id)}
@@ -160,6 +162,8 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
           <Suspense fallback={<Loading />}><FilesPane /></Suspense>
         ) : content?.kind === "inbox" ? (
           <Suspense fallback={<Loading />}><InboxPane /></Suspense>
+        ) : content?.kind === "file" ? (
+          <Suspense fallback={<Loading />}><FileViewer key={content.path} path={content.path} fileKind={content.fileKind} /></Suspense>
         ) : content?.kind === "data" ? (
           <Suspense fallback={<Loading />}><DataPane tab={content.tab} leafId={leaf.id} /></Suspense>
         ) : content?.kind === "study" ? (

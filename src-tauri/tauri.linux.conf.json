@@ -8,12 +8,15 @@
     "linux": {
       "deb": {
         "section": "science",
+        "recommends": ["gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"],
         "files": { "/usr/bin/researchos-mcp": "../target/release/researchos-mcp" }
       },
       "rpm": {
+        "recommends": ["gstreamer1-plugins-good", "gstreamer1-plugins-bad-free", "gstreamer1-plugin-libav"],
         "files": { "/usr/bin/researchos-mcp": "../target/release/researchos-mcp" }
       },
       "appimage": {
+        "bundleMediaFramework": true,
         "files": { "/usr/bin/researchos-mcp": "../target/release/researchos-mcp" }
       }
     }

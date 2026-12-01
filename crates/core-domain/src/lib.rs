@@ -61,8 +61,8 @@ pub type UnixMillis = i64;
 pub const SCHEMA_VERSION: u32 = 9;
 
 pub use files::{
-    DuplicateGroup, FileEntry, FileKind, FileListQuery, FileOp, FileOpResult, FilePreview, FileTo,
-    InboxCapture, InboxItem, InboxSource, TagCount,
+    ARCHIVE_PREVIEW_ENTRIES, ArchiveEntry, DuplicateGroup, FileEntry, FileKind, FileListQuery,
+    FileOp, FileOpResult, FilePreview, FileTo, InboxCapture, InboxItem, InboxSource, TagCount,
 };
 pub use planner::{
     BlockKind, BlockOccurrence, ChecklistItem, Component, DayMinutes, FocusSession, FocusStats,

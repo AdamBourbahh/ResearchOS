@@ -7,6 +7,7 @@ import type { FilePreview } from "../bindings/FilePreview";
 import type { FileTo } from "../bindings/FileTo";
 import type { InboxCapture } from "../bindings/InboxCapture";
 import type { InboxItem } from "../bindings/InboxItem";
+import type { PdfAsset } from "../bindings/PdfAsset";
 import type { TagCount } from "../bindings/TagCount";
 import { call } from "./core";
 
@@ -21,6 +22,8 @@ export const filesDuplicates = () => call<DuplicateGroup[]>("files_duplicates");
 export const filesReveal = (path: string) => call<void>("files_reveal", { path });
 /** Open with the default OS application. */
 export const filesOpenExternal = (path: string) => call<void>("files_open_external", { path });
+/** Any workspace PDF for the PDF reader; ranges/close use `pdfRange`/`pdfClose`. */
+export const filesPdfOpen = (path: string) => call<PdfAsset>("files_pdf_open", { path });
 
 /** The Inbox lives in its own global workspace, independent of the active one. */
 export const inboxList = () => call<InboxItem[]>("inbox_list");

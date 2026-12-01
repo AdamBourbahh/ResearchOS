@@ -11,6 +11,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock("../../ipc/files", () => ipc);
 vi.mock("../../ipc/notes", () => ({ noteRead: vi.fn(), notesList: vi.fn() }));
 vi.mock("../../ipc/planner", () => ({}));
+vi.mock("../literature/PdfReader", () => ({ default: ({ path }: { path?: string }) => <div data-testid="pdf-reader">{path}</div> }));
 vi.mock("../../ipc/workspace", () => ({ workspaceList: vi.fn(), workspaceCurrent: vi.fn(), workspaceEvents: vi.fn(), indexStatus: vi.fn(), workspaceCreate: vi.fn(), workspaceOpen: vi.fn(), workspaceForget: vi.fn(), pickFolder: vi.fn(), commandsRegister: vi.fn(), appReady: vi.fn() }));
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
@@ -32,7 +33,7 @@ const ROOT = [file("papers", "folder", { children: 3 }), file("notes.md", "note"
 const PREVIEWS: Record<string, FilePreview> = {
   "readme.txt": { type: "text", text: "hello preview", truncated: false, language: null },
   "notes.md": { type: "text", text: "# Title", truncated: false, language: "markdown" },
-  "pic.png": { type: "image", url: "data:image/png;base64,AA", width: 8, height: 6 },
+  "pic.png": { type: "image", path: "pic.png", width: 8, height: 6 },
   "data.csv": { type: "csv", path: "data.csv" },
 };
 
@@ -243,7 +244,7 @@ describe("Files preview panel", () => {
 
   it("images get a zoom toolbar", async () => {
     const panel = await preview("pic.png");
-    expect(await within(panel).findByRole("img", { name: "pic.png" })).toHaveAttribute("src", "data:image/png;base64,AA");
+    expect(await within(panel).findByRole("img", { name: "pic.png" })).toHaveAttribute("src", "wsfile://localhost/pic.png");
     expect(within(panel).getByRole("toolbar", { name: "Image zoom" })).toBeInTheDocument();
   });
 
@@ -257,15 +258,60 @@ describe("Files preview panel", () => {
     expect(ipc.filesOpenExternal).toHaveBeenCalledWith("blob.bin");
   });
 
-  it("a PDF outside the library points at the default app instead of the reader", async () => {
+  it("a PDF outside the library renders in the built-in reader by path", async () => {
     ipc.filesList.mockImplementation(async (q: { kinds: string[] }) => (q.kinds.includes("folder") ? [] : [file("scan.pdf", "pdf")]));
     ipc.filesPreview.mockResolvedValue({ type: "pdf", path: "scan.pdf", pages: 3 });
     const user = userEvent.setup();
     render(<FilesPane />);
     await user.click((await screen.findAllByTestId("file-row"))[0] as HTMLElement);
     const panel = await screen.findByRole("complementary", { name: "Preview" });
-    expect(await within(panel).findByText("3 pages")).toBeInTheDocument();
-    expect(within(panel).queryByRole("button", { name: "Open in reader" })).toBeNull();
+    expect(await within(panel).findByTestId("pdf-reader")).toHaveTextContent("scan.pdf");
+    expect(within(panel).queryByRole("button", { name: /Open in reader/ })).toBeNull();
+  });
+
+  it("video and audio play from the file protocol", async () => {
+    ipc.filesList.mockImplementation(async (q: { kinds: string[] }) => (q.kinds.includes("folder") ? [] : [file("talk.mp4", "video"), file("song.mp3", "audio")]));
+    ipc.filesPreview.mockImplementation(async (p: string) => ({ type: "media", path: p, mime: p.endsWith("mp4") ? "video/mp4" : "audio/mpeg", video: p.endsWith("mp4") }));
+    const user = userEvent.setup();
+    render(<FilesPane />);
+    await user.click(await waitFor(() => row("talk.mp4")));
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    const video = await within(panel).findByLabelText("talk.mp4");
+    expect(video.tagName).toBe("VIDEO");
+    expect(video).toHaveAttribute("src", "wsfile://localhost/talk.mp4");
+    fireEvent.error(video);
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("cannot be played here");
+    await user.click(row("song.mp3"));
+    const audio = await within(await screen.findByRole("complementary", { name: "Preview" })).findByLabelText("song.mp3");
+    expect(audio.tagName).toBe("AUDIO");
+  });
+
+  it("archives list their entries and binaries show a hex dump", async () => {
+    ipc.filesList.mockImplementation(async (q: { kinds: string[] }) => (q.kinds.includes("folder") ? [] : [file("data.zip", "archive"), file("blob.bin", "other")]));
+    ipc.filesPreview.mockImplementation(async (p: string) => (p === "data.zip"
+      ? { type: "archive", entries: [{ name: "src/", size: 0, directory: true }, { name: "src/main.rs", size: 2048, directory: false }], total: 700 }
+      : { type: "hex", text: "00000000  de ad be ef", truncated: false }));
+    const user = userEvent.setup();
+    render(<FilesPane />);
+    await user.click(await waitFor(() => row("data.zip")));
+    let panel = await screen.findByRole("complementary", { name: "Preview" });
+    const list = await within(panel).findByRole("list", { name: "Archive contents" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["src/", "src/main.rs2 KiB"]);
+    expect(within(panel).getByText("First 2 of 700 entries")).toBeInTheDocument();
+    await user.click(row("blob.bin"));
+    panel = await screen.findByRole("complementary", { name: "Preview" });
+    expect(await within(panel).findByLabelText("Hex preview")).toHaveTextContent("de ad be ef");
+  });
+
+  it("opening a non-note file shows it in the file viewer pane", async () => {
+    const user = await open();
+    await user.click(row("pic.png"));
+    await user.keyboard("{Enter}");
+    const s = usePanes.getState();
+    const contents: unknown[] = [];
+    const walk = (n: typeof s.root): void => (n.type === "leaf" ? void contents.push(n.content) : (walk(n.a), walk(n.b)));
+    walk(s.root);
+    expect(contents).toContainEqual({ kind: "file", path: "pic.png", fileKind: "image" });
   });
 
   it("a library PDF opens in the existing reader", async () => {
@@ -275,7 +321,7 @@ describe("Files preview panel", () => {
     render(<FilesPane />);
     await user.click((await screen.findAllByTestId("file-row"))[0] as HTMLElement);
     const panel = await screen.findByRole("complementary", { name: "Preview" });
-    await user.click(await within(panel).findByRole("button", { name: "Open in reader" }));
+    await user.click(await within(panel).findByRole("button", { name: "Open in reader with highlights" }));
     const s = usePanes.getState();
     const kinds: string[] = [];
     const walk = (n: typeof s.root): void => (n.type === "leaf" ? void kinds.push(JSON.stringify(n.content)) : (walk(n.a), walk(n.b)));

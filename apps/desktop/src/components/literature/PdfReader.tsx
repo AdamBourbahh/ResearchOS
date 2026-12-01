@@ -17,6 +17,7 @@ import type { AnchoredHighlight } from "../../bindings/AnchoredHighlight";
 import type { PdfAsset } from "../../bindings/PdfAsset";
 import type { Rect } from "../../bindings/Rect";
 import { toIpcError } from "../../ipc/core";
+import { filesPdfOpen } from "../../ipc/files";
 import { pdfClose, pdfOpen, pdfRange } from "../../ipc/literature";
 import { useAgentContext } from "../../stores/agentContext";
 import { workbenchVisible } from "../../lib/workbenchVisibility";
@@ -66,6 +67,8 @@ export interface SelectionAnchor {
 }
 interface Props {
   citeKey: string;
+  /** Any workspace PDF by path instead of a library paper: no highlights. */
+  path?: string;
   page: number;
   selected: string | undefined;
   highlights: AnchoredHighlight[];
@@ -77,6 +80,7 @@ interface Props {
 
 export default function PdfReader({
   citeKey,
+  path,
   page,
   selected,
   highlights,
@@ -118,7 +122,7 @@ export default function PdfReader({
     let handle: string | undefined;
     let task: PDFDocumentLoadingTask | undefined;
     let transport: PdfTransport | undefined;
-    void pdfOpen(citeKey)
+    void (path === undefined ? pdfOpen(citeKey) : filesPdfOpen(path))
       .then(async (asset) => {
         if (!active) {
           void pdfClose(asset.handle).catch(() => {});
@@ -158,7 +162,7 @@ export default function PdfReader({
       void task?.destroy().catch(() => {});
       if (handle) void pdfClose(handle).catch(() => {});
     };
-  }, [citeKey, onOpen]);
+  }, [citeKey, path, onOpen]);
 
   useEffect(() => {
     setPageDraft(String(index));
@@ -327,7 +331,7 @@ export default function PdfReader({
         <button className={button} onClick={() => setFit(true)}>
           Fit width
         </button>
-        <button
+        {path === undefined && <button
           className={`${button} border-accent`}
           disabled={!selection || saving}
           onMouseDown={(e) => e.preventDefault()}
@@ -339,8 +343,8 @@ export default function PdfReader({
           }}
         >
           Save highlight
-        </button>
-        {workbenchVisible.agent && <button
+        </button>}
+        {path === undefined && workbenchVisible.agent && <button
           className={button}
           disabled={!pinnable}
           title="Pin the selected highlight to agent context"
