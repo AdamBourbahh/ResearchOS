@@ -365,7 +365,7 @@ async function runMcpStdioSmoke() {
 }
 
 async function withApp(extraEnv, fn) {
-  const proc = spawn(appExe, [ws], {
+  const proc = spawn(appExe, ["--test-harness", ws], {
     env: {
       ...process.env,
       RESEARCHOS_APP_DATA_DIR: join(ws, "..", "app-data"),

@@ -5,6 +5,9 @@ mod concepts;
 mod export;
 mod reviews;
 
+#[cfg(feature = "capsule")]
+pub use export::DenyFn;
+
 use core_domain::{IpcError, IpcErrorCode, StudyCard};
 use core_storage::Index;
 use std::io;

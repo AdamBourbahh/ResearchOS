@@ -58,6 +58,20 @@ fn current_rules(root: &Path, fallback: &AgentRules) -> Result<AgentRules, Conte
     }
 }
 
+/// Deny rules in force for a workspace: the live `agentRules.denyPaths` from `workspace.toml`
+/// plus the app-data deny list (which can only add denials). Fail-closed on any error.
+pub(crate) fn effective_deny(
+    root: &Path,
+    fallback: &AgentRules,
+    workspace: &WorkspaceId,
+    permissions_path: &Path,
+) -> Result<DenyRules, ContextError> {
+    let rules = current_rules(root, fallback)?;
+    core_mcp::permissions::load(permissions_path)
+        .and_then(|perms| perms.deny_rules(workspace, &rules.deny_paths))
+        .map_err(|e: McpError| ContextError::Source(e.to_string()))
+}
+
 /// Resolves workspace entities into plain/Markdown text for `<context>` blocks while
 /// enforcing `agentRules.denyPaths` (fail-closed).
 pub struct WorkspaceContextSource {
@@ -65,26 +79,38 @@ pub struct WorkspaceContextSource {
     index: Arc<Index>,
     literature: Arc<Literature>,
     fallback_rules: AgentRules,
+    workspace: WorkspaceId,
+    permissions_path: PathBuf,
 }
 
 impl WorkspaceContextSource {
+    /// `permissions_path` is the app-data permissions file: its per-workspace deny list is
+    /// unioned with the workspace's own `agentRules.denyPaths`.
     pub fn new(
         root: &Path,
         index: Arc<Index>,
         literature: Arc<Literature>,
         fallback_rules: AgentRules,
+        workspace: WorkspaceId,
+        permissions_path: PathBuf,
     ) -> Self {
         Self {
             root: root.to_path_buf(),
             index,
             literature,
             fallback_rules,
+            workspace,
+            permissions_path,
         }
     }
 
     fn deny(&self) -> Result<DenyRules, ContextError> {
-        let rules = current_rules(&self.root, &self.fallback_rules)?;
-        DenyRules::new(&rules.deny_paths).map_err(|e| ContextError::Source(e.to_string()))
+        effective_deny(
+            &self.root,
+            &self.fallback_rules,
+            &self.workspace,
+            &self.permissions_path,
+        )
     }
 
     fn check(deny: &DenyRules, rel: &str) -> Result<(), ContextError> {
@@ -94,6 +120,36 @@ impl WorkspaceContextSource {
             )));
         }
         Ok(())
+    }
+
+    /// Like [`Self::check`], but also resolves `rel` on disk (symlinks, `..`) and applies the
+    /// rules to the real location, which must stay inside the workspace.
+    fn check_file(&self, deny: &DenyRules, rel: &str) -> Result<(), ContextError> {
+        Self::check(deny, rel)?;
+        self.resolve_inside(rel)
+            .and_then(|resolved| match resolved {
+                Some((_, real_rel)) => Self::check(deny, &real_rel),
+                None => Ok(()),
+            })
+    }
+
+    /// Canonical `(absolute, workspace-relative)` path of an existing file; `None` when it does
+    /// not exist; an error when it resolves outside the workspace.
+    fn resolve_inside(&self, rel: &str) -> Result<Option<(PathBuf, String)>, ContextError> {
+        let fail = |e: std::io::Error| ContextError::Source(format!("{rel}: {e}"));
+        let root = self.root.canonicalize().map_err(fail)?;
+        let real = match self.root.join(rel).canonicalize() {
+            Ok(p) => p,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(fail(e)),
+        };
+        let Ok(inside) = real.strip_prefix(&root) else {
+            return Err(ContextError::Source(format!(
+                "access denied: {rel} resolves outside the workspace"
+            )));
+        };
+        let real_rel = inside.to_string_lossy().replace('\\', "/");
+        Ok(Some((real, real_rel)))
     }
 }
 
@@ -151,7 +207,7 @@ impl ContextSource for WorkspaceContextSource {
             Err(StorageError::NotFound(_)) => return Ok(None),
             Err(e) => return Err(storage_err(e)),
         };
-        Self::check(&deny, &note.path)?;
+        self.check_file(&deny, &note.path)?;
         Ok(Some(format!(
             "# {}\nid: {}\npath: {}\n\n{}",
             note.title, note.id, note.path, note.text
@@ -160,7 +216,6 @@ impl ContextSource for WorkspaceContextSource {
 
     fn paper(&self, key: &CiteKey) -> Result<Option<String>, ContextError> {
         let deny = self.deny()?;
-        Self::check(&deny, "library")?;
         let detail = match self.literature.paper_detail(key) {
             Ok(d) => d,
             Err(StorageError::NotFound(_)) => return Ok(None),
@@ -172,9 +227,10 @@ impl ContextSource for WorkspaceContextSource {
             Err(e) => return Err(storage_err(e)),
         };
         let (p, bib_path, pages) = (ctx.paper, ctx.bib_path, ctx.pages);
-        Self::check(&deny, &bib_path)?;
+        // The paper's real source files decide, using the same matcher as every other kind.
+        self.check_file(&deny, &bib_path)?;
         if let Some(pdf_rel) = detail.paper.pdf_path.as_deref() {
-            Self::check(&deny, pdf_rel)?;
+            self.check_file(&deny, pdf_rel)?;
         }
 
         let mut out = format!("@{}\nTitle: {}\n", p.cite_key, p.title);
@@ -242,10 +298,10 @@ impl ContextSource for WorkspaceContextSource {
             Err(e) => return Err(storage_err(e)),
         };
         if let Ok(ctx) = self.literature.paper_context(key) {
-            Self::check(&deny, &ctx.bib_path)?;
+            self.check_file(&deny, &ctx.bib_path)?;
         }
         if let Some(pdf_rel) = detail.paper.pdf_path.as_deref() {
-            Self::check(&deny, pdf_rel)?;
+            self.check_file(&deny, pdf_rel)?;
         }
         let hl_page = match self.literature.highlights(key) {
             Ok(p) => p,
@@ -289,7 +345,7 @@ impl ContextSource for WorkspaceContextSource {
             Err(StorageError::NotFound(_)) => return Ok(None),
             Err(e) => return Err(storage_err(e)),
         };
-        Self::check(&deny, &run.source_path)?;
+        self.check_file(&deny, &run.source_path)?;
 
         let status = serde_json::to_value(run.status)
             .ok()
@@ -447,7 +503,7 @@ impl ContextSource for WorkspaceContextSource {
     fn hypothesis(&self, id: &HypothesisId) -> Result<Option<String>, ContextError> {
         let deny = self.deny()?;
         let rel = format!("hypotheses/{id}.md");
-        Self::check(&deny, &rel)?;
+        self.check_file(&deny, &rel)?;
         let h = match self.index.hypothesis(id) {
             Ok(h) => h,
             Err(StorageError::NotFound(_)) => return Ok(None),
@@ -481,7 +537,11 @@ impl ContextSource for WorkspaceContextSource {
             let papers: Vec<_> = h.papers.iter().map(|p| format!("@{p}")).collect();
             let _ = writeln!(out, "Papers: {}", papers.join(", "));
         }
-        if let Ok(raw) = std::fs::read_to_string(self.root.join(&rel)) {
+        // Read the canonical, containment-checked path (not `root.join(rel)`, which could be
+        // a symlink out of the workspace).
+        if let Some((real, _)) = self.resolve_inside(&rel)?
+            && let Ok(raw) = std::fs::read_to_string(real)
+        {
             let body = markdown_body_after_frontmatter(&raw);
             if !body.is_empty() {
                 let _ = write!(out, "\nNotes:\n{body}\n");
@@ -498,6 +558,18 @@ struct WorkspaceHandles {
     agents: Arc<AgentHub>,
     cli: Arc<CliProcesses>,
     cancels: Arc<Mutex<HashMap<SessionId, (u64, CancellationToken)>>>,
+}
+
+/// The deny rules for the open workspace (see [`effective_deny`]).
+pub(crate) fn active_deny_rules(state: &AppState) -> Cmd<DenyRules> {
+    let ws = workspace_handles(state)?;
+    effective_deny(
+        &ws.root,
+        &ws.fallback.agent_rules,
+        &ws.id,
+        &mcp_permissions_path(&state.app_data_dir),
+    )
+    .map_err(|e| IpcError::new(IpcErrorCode::Internal, e.to_string()))
 }
 
 fn workspace_handles(state: &AppState) -> Cmd<WorkspaceHandles> {
@@ -532,36 +604,55 @@ fn keystore_err(e: core_agents::keystore::KeystoreError) -> IpcError {
     HubError::from(e).into()
 }
 
-/// Resolves the `researchos-mcp` binary path (override -> sibling of current exe -> PATH -> sibling fallback).
-fn resolve_mcp_exe() -> PathBuf {
-    if let Some(custom) = std::env::var_os("RESEARCHOS_MCP_BIN").filter(|s| !s.is_empty()) {
-        return PathBuf::from(custom);
+const MCP_BIN_NAME: &str = if cfg!(windows) {
+    "researchos-mcp.exe"
+} else {
+    "researchos-mcp"
+};
+
+/// Where the `researchos-mcp` binary is, given the directory of the running exe: only a
+/// sibling of the app exe is trusted. `probe_parent` (debug builds only) also looks one
+/// directory up, because `cargo test` binaries live in `target/debug/deps/`. There is no PATH
+/// lookup: anything on PATH or in a parent folder could be a planted binary that agents
+/// would then launch. `None` when no such file exists.
+fn find_mcp_exe_in(exe_dir: &Path, probe_parent: bool) -> Option<PathBuf> {
+    let sibling = exe_dir.join(MCP_BIN_NAME);
+    if sibling.is_file() {
+        return Some(sibling);
     }
-    let bin_name = if cfg!(windows) {
-        "researchos-mcp.exe"
-    } else {
-        "researchos-mcp"
-    };
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
+    if probe_parent {
+        let up = exe_dir.parent()?.join(MCP_BIN_NAME);
+        if up.is_file() {
+            return Some(up);
+        }
+    }
+    None
+}
+
+/// The existing `researchos-mcp` binary: `RESEARCHOS_MCP_BIN` (test harness only), else the
+/// sibling of the running exe.
+fn find_mcp_exe() -> Option<PathBuf> {
+    if let Some(custom) = crate::state::harness_env("RESEARCHOS_MCP_BIN").filter(|s| !s.is_empty())
     {
-        let sibling = dir.join(bin_name);
-        if sibling.is_file() {
-            return sibling;
-        }
-        // During `cargo test` the binary sits in `target/debug/deps/`; check parent `target/debug/` too.
-        if let Some(parent) = dir.parent() {
-            let up = parent.join(bin_name);
-            if up.is_file() {
-                return up;
-            }
-        }
-        if let Ok(found) = which::which("researchos-mcp") {
-            return found;
-        }
-        return sibling;
+        let custom = PathBuf::from(custom);
+        return custom.is_file().then_some(custom);
     }
-    which::which("researchos-mcp").unwrap_or_else(|_| PathBuf::from(bin_name))
+    let exe = std::env::current_exe().ok()?;
+    find_mcp_exe_in(exe.parent()?, cfg!(debug_assertions))
+}
+
+/// Path shown in the MCP settings: the found binary, or where it is expected.
+fn resolve_mcp_exe() -> PathBuf {
+    find_mcp_exe().unwrap_or_else(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join(MCP_BIN_NAME)))
+            .unwrap_or_else(|| PathBuf::from(MCP_BIN_NAME))
+    })
+}
+
+pub(crate) fn mcp_permissions_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join(MCP_PERMISSIONS_FILE)
 }
 
 fn build_mcp_status(
@@ -570,7 +661,7 @@ fn build_mcp_status(
     root: &Path,
     allow_write_tools: bool,
 ) -> Result<McpStatus, McpError> {
-    let permissions_path = app_data_dir.join(MCP_PERMISSIONS_FILE);
+    let permissions_path = mcp_permissions_path(app_data_dir);
     let perms = core_mcp::permissions::load(&permissions_path)?;
     let exe = resolve_mcp_exe();
     let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
@@ -588,18 +679,30 @@ fn prepare_cli_mcp_config(
     workspace_id: &WorkspaceId,
     root: &Path,
 ) -> Option<PathBuf> {
-    let exe = resolve_mcp_exe();
-    if !exe.is_file() {
-        return None;
-    }
-    let permissions_path = app_data_dir.join(MCP_PERMISSIONS_FILE);
+    let exe = find_mcp_exe()?;
+    let permissions_path = mcp_permissions_path(app_data_dir);
     let dir = app_data_dir.join(MCP_CONFIGS_DIR);
     std::fs::create_dir_all(&dir).ok()?;
     let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let json = core_mcp::client_config_json(&exe, &canonical, &permissions_path);
     let path = dir.join(format!("{workspace_id}.json"));
-    std::fs::write(&path, json).ok()?;
+    write_atomic(&path, json.as_bytes()).ok()?;
     Some(path)
+}
+
+/// Writes `bytes` to `path` via a temp file in the same folder and an atomic rename, so a
+/// concurrent reader (the CLI starting) never sees a half-written config.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 struct CancelGuard {
@@ -634,8 +737,10 @@ pub async fn agent_providers(state: AppStateRef<'_>) -> Cmd<Vec<ProviderStatus>>
     blocking(move || Ok(agents.providers())).await
 }
 
-#[tauri::command]
-pub async fn agent_key_set(state: AppStateRef<'_>, provider_id: String, key: String) -> Cmd<()> {
+/// Validates the pasted key and moves it into a wiped-on-drop [`Secret`]; the plain `String`
+/// received over IPC is zeroized as soon as this returns.
+fn take_secret(key: String) -> Result<Secret, IpcError> {
+    let key = zeroize::Zeroizing::new(key);
     let trimmed = key.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_KEY_BYTES {
         return Err(IpcError::new(
@@ -643,11 +748,15 @@ pub async fn agent_key_set(state: AppStateRef<'_>, provider_id: String, key: Str
             "API key must be non-empty and at most 4 KiB",
         ));
     }
+    Ok(Secret::new(trimmed))
+}
+
+#[tauri::command]
+pub async fn agent_key_set(state: AppStateRef<'_>, provider_id: String, key: String) -> Cmd<()> {
+    let secret = take_secret(key)?;
     if let Ok(agents) = state.agents() {
         agents.provider_for(&provider_id)?;
     }
-    let secret = Secret::new(trimmed);
-    drop(key);
     let keystore: Arc<dyn SecretStore> = Arc::clone(&state.keystore);
     blocking(move || keystore.set(&provider_id, &secret).map_err(keystore_err)).await
 }
@@ -915,7 +1024,7 @@ pub async fn mcp_set_tool(state: AppStateRef<'_>, name: String, enabled: bool) -
     let app_data_dir = state.app_data_dir.clone();
     blocking(move || {
         let cfg = fresh_config(&ws.root, &ws.fallback)?;
-        let permissions_path = app_data_dir.join(MCP_PERMISSIONS_FILE);
+        let permissions_path = mcp_permissions_path(&app_data_dir);
         core_mcp::permissions::set_enabled(&permissions_path, &ws.id, &name, enabled)?;
         Ok(build_mcp_status(
             &app_data_dir,
@@ -1025,7 +1134,93 @@ mod tests {
             f.state.index().expect("index"),
             f.state.literature().expect("lit"),
             ws.fallback.agent_rules,
+            ws.id,
+            mcp_permissions_path(&f.state.app_data_dir),
         )
+    }
+
+    #[test]
+    fn mcp_exe_is_only_a_sibling_in_release_and_never_from_path() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let app = dir.path().join("app");
+        let deps = app.join("deps");
+        std::fs::create_dir_all(&deps).expect("mkdir");
+        assert_eq!(find_mcp_exe_in(&deps, false), None);
+        // A planted binary one folder up is accepted by debug builds only.
+        write_file(&app, MCP_BIN_NAME, "planted");
+        assert_eq!(find_mcp_exe_in(&deps, false), None);
+        assert_eq!(find_mcp_exe_in(&deps, true), Some(app.join(MCP_BIN_NAME)));
+        // The sibling always wins.
+        write_file(&deps, MCP_BIN_NAME, "bundled");
+        assert_eq!(find_mcp_exe_in(&deps, false), Some(deps.join(MCP_BIN_NAME)));
+        assert_eq!(find_mcp_exe_in(&deps, true), Some(deps.join(MCP_BIN_NAME)));
+    }
+
+    #[test]
+    fn key_input_is_validated_trimmed_and_moved_into_a_secret() {
+        let secret = take_secret("  sk-ant-123 \n".into()).expect("secret");
+        assert_eq!(secret.expose(), "sk-ant-123");
+        assert!(take_secret("   ".into()).is_err());
+        assert!(take_secret("k".repeat(MAX_KEY_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn config_writes_are_atomic_and_replace_existing_files() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("mcp-configs").join("ws.json");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        write_atomic(&path, b"one").expect("first");
+        write_atomic(&path, b"two").expect("second");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "two");
+        let leftovers = std::fs::read_dir(path.parent().expect("parent"))
+            .expect("dir")
+            .count();
+        assert_eq!(leftovers, 1, "no temp files left behind");
+    }
+
+    #[test]
+    fn deny_checks_use_the_resolved_path_and_the_app_data_list() {
+        let f = setup_workspace("denyPaths = [\"private/**\"]");
+        let src = make_source(&f);
+        let deny = src.deny().expect("deny");
+        // `..` and other aliases resolve to the real location before matching.
+        let err = src
+            .check_file(&deny, "notes/../private/secret.md")
+            .expect_err("alias into private must be denied");
+        assert!(err.to_string().contains("access denied"), "{err}");
+        std::fs::write(f.root.parent().expect("parent").join("outside.md"), "x").expect("write");
+        let err = src
+            .check_file(&deny, "../outside.md")
+            .expect_err("outside workspace");
+        assert!(err.to_string().contains("outside the workspace"), "{err}");
+        assert!(src.check_file(&deny, "notes/public.md").is_ok());
+
+        // The app-data list only adds denials.
+        let ws = workspace_handles(&f.state).expect("handles");
+        core_mcp::permissions::set_deny_paths(
+            &mcp_permissions_path(&f.state.app_data_dir),
+            &ws.id,
+            &["hypotheses/**".to_owned()],
+        )
+        .expect("app deny");
+        let err = src
+            .hypothesis(&"H-01".parse().expect("hyp"))
+            .expect_err("app-level denial");
+        assert!(err.to_string().contains("access denied"), "{err}");
+        let err = src
+            .note(&"private/secret".parse().expect("id"))
+            .expect_err("workspace rule still applies");
+        assert!(err.to_string().contains("access denied"), "{err}");
+    }
+
+    #[test]
+    fn paper_is_denied_through_the_real_matcher_on_its_source_files() {
+        let f = setup_workspace("denyPaths = [\"library/**\"]");
+        let src = make_source(&f);
+        let err = src
+            .paper(&"vaswani2017".parse().expect("key"))
+            .expect_err("library denied");
+        assert!(err.to_string().contains("access denied"), "{err}");
     }
 
     #[test]
@@ -1148,6 +1343,23 @@ mod tests {
             .expect("write tool");
         assert!(write_tool.enabled && !write_tool.effective);
 
+        // allowWriteTools in the (clonable) workspace file is not enough on its own.
+        let unapproved =
+            build_mcp_status(&f.state.app_data_dir, &ws.id, &ws.root, true).expect("mcp");
+        assert!(
+            !unapproved
+                .tools
+                .iter()
+                .find(|t| t.name == "append_to_note")
+                .expect("write tool")
+                .effective
+        );
+        core_mcp::permissions::set_write_approved(
+            &mcp_permissions_path(&f.state.app_data_dir),
+            &ws.id,
+            true,
+        )
+        .expect("approve");
         let status_write =
             build_mcp_status(&f.state.app_data_dir, &ws.id, &ws.root, true).expect("mcp");
         let write_tool_on = status_write

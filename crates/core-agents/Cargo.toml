@@ -24,6 +24,7 @@ tokio = { version = "1", default-features = false, features = ["sync", "time", "
 tokio-util = { version = "0.7", default-features = false }
 toml.workspace = true
 which = "8"
+zeroize = { version = "1", features = ["derive"] }
 
 # OS credential stores: Windows Credential Manager, macOS/iOS Keychain, Linux Secret Service.
 [target.'cfg(windows)'.dependencies]

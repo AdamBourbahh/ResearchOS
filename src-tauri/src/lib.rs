@@ -43,8 +43,9 @@ pub fn run() {
         .setup(|app| {
             trace("setup");
             // Smoke runs use their own app data so they never alter the user's workspace history.
+            // The override only works in debug builds or with `--test-harness`.
             let dir =
-                match std::env::var_os("RESEARCHOS_APP_DATA_DIR").map(std::path::PathBuf::from) {
+                match state::harness_env("RESEARCHOS_APP_DATA_DIR").map(std::path::PathBuf::from) {
                     Some(dir) if dir.is_absolute() => dir,
                     _ => app.path().app_data_dir()?,
                 };
@@ -53,7 +54,7 @@ pub fn run() {
             let state = Arc::new(state::AppState::with_data_dir(registry, dir));
             // `researchos <folder>` opens that workspace on a background thread so the page can
             // load meanwhile; `workspace_current` waits for it (see AppState::wait_boot).
-            if let Some(arg) = std::env::args_os().nth(1) {
+            if let Some(arg) = state::workspace_arg(std::env::args_os().skip(1)) {
                 let root = std::path::PathBuf::from(arg);
                 let boot_state = Arc::clone(&state);
                 let handle = std::thread::Builder::new()

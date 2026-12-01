@@ -10,7 +10,7 @@ $isolated = @{
   RESEARCHOS_APP_DATA_DIR = Join-Path $tmp "app-data"
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
 }
-$p = Start-Process (Join-Path $root "target/release/researchos.exe") -ArgumentList "`"$ws`"" -Environment $isolated -WindowStyle Hidden -PassThru
+$p = Start-Process (Join-Path $root "target/release/researchos.exe") -ArgumentList @("--test-harness", "`"$ws`"") -Environment $isolated -WindowStyle Hidden -PassThru
 try {
   Start-Sleep 4
   node "$PSScriptRoot/phase2.mjs" $shots $ws

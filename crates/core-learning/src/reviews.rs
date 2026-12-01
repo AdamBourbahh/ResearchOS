@@ -4,12 +4,14 @@ use core_domain::{
 };
 use fsrs::{FSRS, MemoryState};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
+use std::path::Path;
 
 const DAY: i64 = 86_400_000;
 const REVIEW_PATH: &str = ".researchos/srs/reviews.jsonl";
+const BAD_FILE: &str = "reviews.bad.jsonl";
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,40 +69,99 @@ fn update(history: &mut History, model: &FSRS, review: Review) -> Result<()> {
     Ok(())
 }
 
-// Returns the valid prefix and whether a newline is needed before appending.
-fn replay(file: &File, model: &FSRS) -> Result<(History, u64, bool)> {
+/// Result of replaying the append-only log.
+struct Replay {
+    history: History,
+    /// Length of the valid prefix; appends resume here.
+    prefix: u64,
+    /// Whether a newline is needed before appending.
+    separator: bool,
+    /// Unreadable lines (corrupt JSON, bad fields, out-of-order timestamps), skipped so one
+    /// damaged entry never blocks studying.
+    bad: Vec<Vec<u8>>,
+}
+
+fn replay(file: &File, model: &FSRS) -> Result<Replay> {
     let mut reader = BufReader::new(file);
     let mut line = Vec::new();
-    let mut history = HashMap::new();
-    let mut prefix = 0;
-    let mut line_number = 0;
+    let mut out = Replay {
+        history: HashMap::new(),
+        prefix: 0,
+        separator: false,
+        bad: Vec::new(),
+    };
     loop {
         line.clear();
         let bytes = reader.read_until(b'\n', &mut line).map_err(io_error)?;
         if bytes == 0 {
-            return Ok((history, prefix, false));
+            return Ok(out);
         }
-        line_number += 1;
         let complete = line.ends_with(b"\n");
         if !line.iter().all(u8::is_ascii_whitespace) {
             match serde_json::from_slice::<Review>(&line) {
                 Ok(review) if review.at_ms > 0 && !review.card_id.is_empty() => {
-                    update(&mut history, model, review)?;
+                    match update(&mut out.history, model, review) {
+                        Ok(()) => {}
+                        Err(e) if e.code == IpcErrorCode::InvalidInput => {
+                            out.bad.push(trim_line(&line));
+                        }
+                        Err(e) => return Err(e),
+                    }
                 }
-                Err(error) if !complete && error.is_eof() => return Ok((history, prefix, false)),
-                _ => {
-                    return Err(IpcError::new(
-                        IpcErrorCode::Parse,
-                        format!("Invalid review log entry on line {line_number}"),
-                    ));
-                }
+                // A torn final append is overwritten by the next review.
+                Err(error) if !complete && error.is_eof() => return Ok(out),
+                _ => out.bad.push(trim_line(&line)),
             }
         }
-        prefix += bytes as u64;
+        out.prefix += bytes as u64;
         if !complete {
-            return Ok((history, prefix, true));
+            out.separator = true;
+            return Ok(out);
         }
     }
+}
+
+fn trim_line(line: &[u8]) -> Vec<u8> {
+    line.trim_ascii_end().to_vec()
+}
+
+/// Copies skipped lines to `reviews.bad.jsonl` (only lines not already quarantined).
+fn quarantine(directory: &Path, bad: &[Vec<u8>]) -> Result<()> {
+    if bad.is_empty() {
+        return Ok(());
+    }
+    let path = directory.join(BAD_FILE);
+    if let Ok(meta) = path.symlink_metadata()
+        && !meta.file_type().is_file()
+    {
+        return Err(invalid("Quarantine log must be a regular file"));
+    }
+    let existing = fs::read(&path).unwrap_or_default();
+    let known: HashSet<&[u8]> = existing
+        .split(|b| *b == b'\n')
+        .map(<[u8]>::trim_ascii_end)
+        .collect();
+    let mut add = Vec::new();
+    for entry in bad {
+        if !known.contains(entry.as_slice()) {
+            add.extend_from_slice(entry);
+            add.push(b'\n');
+        }
+    }
+    if add.is_empty() {
+        return Ok(());
+    }
+    let mut out = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(io_error)?;
+    if !existing.is_empty() && !existing.ends_with(b"\n") {
+        out.write_all(b"\n").map_err(io_error)?;
+    }
+    out.write_all(&add)
+        .and_then(|()| out.sync_data())
+        .map_err(io_error)
 }
 
 impl Learning {
@@ -110,7 +171,19 @@ impl Learning {
         };
         let file = File::open(path).map_err(io_error)?;
         file.lock_shared().map_err(io_error)?;
-        Ok(replay(&file, &FSRS::default())?.0)
+        Ok(replay(&file, &FSRS::default())?.history)
+    }
+
+    /// Number of unreadable lines skipped in the review log (0 when healthy). They are
+    /// copied to `.researchos/srs/reviews.bad.jsonl` by the next [`Learning::review`].
+    pub fn skipped_review_lines(&self) -> Result<u32> {
+        let Some(path) = checked_existing(&self.root, &self.root.join(REVIEW_PATH))? else {
+            return Ok(0);
+        };
+        let file = File::open(path).map_err(io_error)?;
+        file.lock_shared().map_err(io_error)?;
+        let bad = replay(&file, &FSRS::default())?.bad.len();
+        Ok(u32::try_from(bad).unwrap_or(u32::MAX))
     }
 
     pub fn queue(&self, now: UnixMillis) -> Result<ReviewQueue> {
@@ -187,7 +260,13 @@ impl Learning {
             .map_err(io_error)?;
         file.lock().map_err(io_error)?;
         let model = FSRS::default();
-        let (mut history, prefix, separator) = replay(&file, &model)?;
+        let Replay {
+            mut history,
+            prefix,
+            separator,
+            bad,
+        } = replay(&file, &model)?;
+        quarantine(&directory, &bad)?;
         let last = history.get(&card.id);
         if request.last_review_ms != last.map(|s| s.last_ms) || last.is_some_and(|s| s.due_ms > now)
         {

@@ -8,12 +8,14 @@ use std::fmt;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// Keyring service name shared by every provider entry (account = provider id).
 pub const KEYRING_SERVICE: &str = "app.researchos.desktop";
 
 /// An API key. Prints as `***`; read it only with [`Secret::expose`] when building a request.
-#[derive(Clone, PartialEq, Eq)]
+/// The buffer is overwritten with zeros when the value is dropped.
+#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct Secret(String);
 
 impl Secret {
@@ -207,6 +209,7 @@ impl<S: SecretStore> SecretStore for WithEnvFallback<S> {
             return Ok(Some(s));
         }
         Ok((self.lookup)(&env_var_name(id))
+            .map(zeroize::Zeroizing::new)
             .map(|v| v.trim().to_owned())
             .filter(|v| !v.is_empty())
             .map(Secret))
@@ -231,6 +234,15 @@ mod tests {
         assert_eq!(format!("{s:?} {s}"), "*** ***");
         assert_eq!(s.expose(), "sk-ant-very-secret");
         assert!(!format!("{:?}", Some(s)).contains("sk-"));
+    }
+
+    #[test]
+    fn secret_is_wiped_on_drop() {
+        fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+        assert_zeroize_on_drop::<Secret>();
+        let mut s = Secret::new("sk-wipe-me");
+        s.zeroize();
+        assert_eq!(s.expose(), "");
     }
 
     #[test]

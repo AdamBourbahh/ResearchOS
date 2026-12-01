@@ -241,13 +241,13 @@ fn capsule_records_git_and_source_hashes_without_private_files() {
     );
     let output = root.join("bundle.zip");
     let receipt = learning
-        .export(StudyExport::Capsule, &output, |_| {})
+        .export(StudyExport::Capsule, &output, &|_| false, |_| {})
         .expect("capsule");
     assert_eq!(receipt.git_sha.as_deref(), Some(sha.to_string().as_str()));
     assert_eq!(receipt.files, 8);
     assert_eq!(
         learning
-            .export(StudyExport::Capsule, &output, |_| {})
+            .export(StudyExport::Capsule, &output, &|_| false, |_| {})
             .expect_err("existing")
             .code,
         IpcErrorCode::Conflict
@@ -297,10 +297,117 @@ fn capsule_records_git_and_source_hashes_without_private_files() {
     let cancelled = root.join("cancelled.zip");
     assert_eq!(
         learning
-            .export(StudyExport::Capsule, &cancelled, |_| {})
+            .export(StudyExport::Capsule, &cancelled, &|_| false, |_| {})
             .expect_err("closed")
             .code,
         IpcErrorCode::Cancelled
     );
     assert!(!cancelled.exists());
+}
+
+#[test]
+fn corrupt_middle_review_line_is_quarantined_and_study_continues() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    write(&root.join("notes/mechanics.md"), NOTE);
+    let (_, learning) = open(root);
+    assert_eq!(learning.skipped_review_lines().expect("no log"), 0);
+    learning
+        .review(request(&learning, NOW, ReviewRating::Good), NOW)
+        .expect("first review");
+    let log = root.join(".researchos/srs/reviews.jsonl");
+    let first = fs::read_to_string(&log).expect("log");
+    write(&log, &format!("{first}this is not json\n"));
+    assert_eq!(learning.skipped_review_lines().expect("count"), 1);
+    // The queue still works and the other card is reviewable after the bad line.
+    learning.queue(NOW).expect("queue survives corruption");
+    learning
+        .review(request(&learning, NOW, ReviewRating::Good), NOW)
+        .expect("review after corrupt line");
+    let contents = fs::read_to_string(&log).expect("log");
+    assert!(contents.starts_with(&first));
+    assert_eq!(contents.lines().count(), 3);
+    let bad_path = root.join(".researchos/srs/reviews.bad.jsonl");
+    assert_eq!(
+        fs::read_to_string(&bad_path).expect("bad"),
+        "this is not json\n"
+    );
+    // The same bad line is not quarantined twice.
+    learning
+        .review(
+            request(&learning, NOW + 60 * DAY, ReviewRating::Good),
+            NOW + 60 * DAY,
+        )
+        .expect("third review");
+    assert_eq!(
+        fs::read_to_string(&bad_path).expect("bad"),
+        "this is not json\n"
+    );
+}
+
+#[cfg(feature = "capsule")]
+fn capsule_manifest(
+    learning: &Learning,
+    output: &Path,
+    deny: &dyn Fn(&str) -> bool,
+) -> serde_json::Value {
+    learning
+        .export(core_domain::StudyExport::Capsule, output, deny, |_| {})
+        .expect("capsule");
+    let mut zip = zip::ZipArchive::new(fs::File::open(output).expect("archive")).expect("zip");
+    serde_json::from_reader(zip.by_name("manifest.json").expect("manifest"))
+        .expect("parse manifest")
+}
+
+#[cfg(feature = "capsule")]
+#[test]
+fn capsule_honours_deny_paths_and_lists_exclusions() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("ws");
+    write(&root.join("notes/mechanics.md"), NOTE);
+    write(&root.join("private/secret.md"), "# Secret\n\nplans\n");
+    write(
+        &root.join("experiments/run/metrics.csv"),
+        "step,loss\n1,0.2\n",
+    );
+    let (_, learning) = open(&root);
+    let deny = |path: &str| path.starts_with("private/") || path == "experiments/run/metrics.csv";
+    let output = temp.path().join("capsule.zip");
+    let manifest = capsule_manifest(&learning, &output, &deny);
+    let paths: Vec<_> = manifest["sources"]
+        .as_array()
+        .expect("sources")
+        .iter()
+        .map(|s| s["path"].as_str().expect("path").to_owned())
+        .collect();
+    assert_eq!(paths, ["workspace/notes/mechanics.md"]);
+    let mut excluded: Vec<_> = manifest["excluded"]
+        .as_array()
+        .expect("excluded")
+        .iter()
+        .map(|s| s.as_str().expect("str").to_owned())
+        .collect();
+    excluded.sort();
+    assert_eq!(
+        excluded,
+        ["experiments/run/metrics.csv", "private/secret.md"]
+    );
+    let zip = zip::ZipArchive::new(fs::File::open(&output).expect("archive")).expect("zip");
+    assert!(
+        zip.file_names()
+            .all(|n| !n.contains("private") && !n.contains("metrics.csv"))
+    );
+}
+
+#[cfg(feature = "capsule")]
+#[test]
+fn capsule_ignores_a_parent_repository() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    git2::Repository::init(temp.path()).expect("parent repo");
+    let root = temp.path().join("ws");
+    write(&root.join("notes/mechanics.md"), NOTE);
+    let (_, learning) = open(&root);
+    let manifest = capsule_manifest(&learning, &temp.path().join("c.zip"), &|_| false);
+    assert!(manifest["git"]["sha"].is_null(), "{manifest}");
+    assert!(manifest["git"]["dirty"].is_null(), "{manifest}");
 }

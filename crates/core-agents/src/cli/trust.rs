@@ -19,6 +19,10 @@ use super::CliError;
 
 const VERSION: u32 = 1;
 
+/// Serialises every trust-store write in the process. Stores are loaded per command, so two
+/// concurrent `trust`/`revoke` calls would otherwise overwrite each other's decision.
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct TrustFile {
     version: u32,
@@ -48,6 +52,19 @@ pub fn template_digest(template: &CliTemplate, env: &BTreeMap<String, String>) -
         .collect()
 }
 
+/// Reads the store from disk (missing file = empty; corrupt = error).
+fn read_file(path: &Path) -> Result<TrustFile, CliError> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice::<TrustFile>(&bytes)
+            .map_err(|e| CliError::Config(format!("trust store: {e}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(TrustFile {
+            version: VERSION,
+            workspaces: BTreeMap::new(),
+        }),
+        Err(e) => Err(e.into()),
+    }
+}
+
 #[derive(Debug)]
 pub struct TrustStore {
     path: PathBuf,
@@ -58,18 +75,9 @@ impl TrustStore {
     /// Load the store (a missing file is an empty store; a corrupt one is an error so
     /// nothing is silently re-trusted or forgotten).
     pub fn load(path: &Path) -> Result<Self, CliError> {
-        let file = match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice::<TrustFile>(&bytes)
-                .map_err(|e| CliError::Config(format!("trust store: {e}")))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => TrustFile {
-                version: VERSION,
-                workspaces: BTreeMap::new(),
-            },
-            Err(e) => return Err(e.into()),
-        };
         Ok(Self {
             path: path.to_owned(),
-            file: Mutex::new(file),
+            file: Mutex::new(read_file(path)?),
         })
     }
 
@@ -95,7 +103,9 @@ impl TrustStore {
         env: &BTreeMap<String, String>,
     ) -> Result<(), CliError> {
         let digest = template_digest(template, env);
+        let _write = WRITE_LOCK.lock();
         let mut file = self.file.lock();
+        *file = read_file(&self.path)?;
         file.version = VERSION;
         if file
             .workspaces
@@ -116,7 +126,9 @@ impl TrustStore {
         env: &BTreeMap<String, String>,
     ) -> Result<bool, CliError> {
         let digest = template_digest(template, env);
+        let _write = WRITE_LOCK.lock();
         let mut file = self.file.lock();
+        *file = read_file(&self.path)?;
         let removed = file
             .workspaces
             .get_mut(workspace.as_str())
@@ -192,6 +204,30 @@ mod tests {
                 .expect("reload")
                 .is_trusted(&ws, &t, &env)
         );
+    }
+
+    #[test]
+    fn concurrent_stores_do_not_lose_each_others_trust() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("cli-trust.json");
+        let ws: WorkspaceId = "thesis-1".parse().expect("id");
+        let templates = builtin_templates();
+        let env = BTreeMap::new();
+        // Every store is loaded before any writes, like concurrent commands.
+        let stores: Vec<_> = templates
+            .iter()
+            .map(|_| TrustStore::load(&path).expect("load"))
+            .collect();
+        std::thread::scope(|scope| {
+            for (store, t) in stores.iter().zip(&templates) {
+                let (ws, env) = (&ws, &env);
+                scope.spawn(move || store.trust(ws, t, env).expect("trust"));
+            }
+        });
+        let all = TrustStore::load(&path).expect("reload");
+        for t in &templates {
+            assert!(all.is_trusted(&ws, t, &env), "{} lost", t.id);
+        }
     }
 
     #[test]
