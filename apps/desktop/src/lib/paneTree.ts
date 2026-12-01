@@ -9,7 +9,11 @@ export type LiteratureView =
 export type AgentTab = "chat" | "ledger" | "mcp";
 export type StudyTab = "Review" | "Concepts" | "Export";
 export type DataTab = "CSV sheet" | "Note views";
+/** Planner and settings areas: one pane per kind, no parameters. */
+export type PlannerKind = "today" | "tasks" | "schedule" | "focus" | "grades" | "settings";
+export const PLANNER_KINDS: readonly PlannerKind[] = ["today", "tasks", "schedule", "focus", "grades", "settings"];
 export type PaneContent =
+  | { kind: PlannerKind }
   | { kind: "note"; id: string }
   | { kind: "graph"; scope: GraphScope }
   | { kind: "lab"; tab: "runs" | "hypotheses"; selected: string | null }
@@ -176,6 +180,13 @@ export function openData(state: PaneState, tab: DataTab): PaneState {
   const existing = leaves(state.root).find((leaf) => leaf.content?.kind === "data");
   if (existing) return { ...setContent(state, existing.id, { kind: "data", tab }), focusedId: existing.id };
   return openBeside(state, { kind: "data", tab });
+}
+
+/** Focus the pane already showing a planner area, else open it beside the focused content. */
+export function openPlanner(state: PaneState, kind: PlannerKind): PaneState {
+  const existing = leaves(state.root).find((l) => l.content?.kind === kind);
+  if (existing) return track({ ...state, focusedId: existing.id });
+  return openBeside(state, { kind });
 }
 
 /** Show `content` in a new pane beside a non-empty focused pane, else in the focused pane itself. */

@@ -10,6 +10,12 @@ interface UiState {
   newNoteOpen: boolean;
   noteFolder: string | null;
   noteFilesBusy: boolean;
+  /** Navigation rail: icons only when false. */
+  railExpanded: boolean;
+  shortcutsOpen: boolean;
+  toggleRail: () => void;
+  setShortcutsOpen: (v: boolean) => void;
+  showSidebar: () => void;
   toggleSidebar: () => void;
   setWelcomeOpen: (v: boolean) => void;
   setSwitcherOpen: (v: boolean) => void;
@@ -18,7 +24,27 @@ interface UiState {
   setNoteFolder: (folder: string | null) => void;
 }
 
+const RAIL_KEY = "researchos.rail.expanded";
+function readRail(): boolean {
+  try {
+    return localStorage.getItem(RAIL_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
 export const useUi = create<UiState>((set, get) => ({
+  railExpanded: readRail(),
+  shortcutsOpen: false,
+  toggleRail: () => {
+    const railExpanded = !get().railExpanded;
+    set({ railExpanded });
+    try {
+      localStorage.setItem(RAIL_KEY, railExpanded ? "1" : "0");
+    } catch { /* preference stays in memory */ }
+  },
+  setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+  showSidebar: () => set({ sidebarOpen: true }),
   sidebarOpen: true,
   welcomeOpen: false,
   switcherOpen: false,

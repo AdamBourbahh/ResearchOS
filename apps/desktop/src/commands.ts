@@ -9,6 +9,18 @@ export interface CommandDef {
 }
 
 const commandDefinitions: readonly CommandDef[] = [
+  { id: "planner.today", title: "Open Today", shortcut: null, keywords: ["today", "agenda", "class", "next", "due", "planner"] },
+  { id: "planner.tasks", title: "Open Tasks", shortcut: null, keywords: ["tasks", "todo", "due", "homework", "exam", "assignments"] },
+  { id: "planner.schedule", title: "Open Schedule", shortcut: null, keywords: ["schedule", "week", "timetable", "classes", "calendar", "blocks"] },
+  { id: "planner.focus", title: "Open Focus timer", shortcut: null, keywords: ["focus", "pomodoro", "timer", "study", "break"] },
+  { id: "planner.grades", title: "Open Grades", shortcut: null, keywords: ["grades", "marks", "average", "needed", "score", "subjects"] },
+  { id: "planner.settings", title: "Open Settings", shortcut: null, keywords: ["settings", "preferences", "theme", "notifications", "import", "export", "ics", "locked-in"] },
+  { id: "planner.quickAdd", title: "Quick add task", shortcut: "Ctrl+Shift+N", keywords: ["task", "add", "new", "todo", "quick", "capture"] },
+  { id: "focus.start", title: "Start focus timer", shortcut: null, keywords: ["focus", "pomodoro", "start", "timer", "resume"] },
+  { id: "focus.stop", title: "Stop focus timer", shortcut: null, keywords: ["focus", "pomodoro", "stop", "reset", "timer", "end"] },
+  { id: "nav.notes", title: "Show notes sidebar", shortcut: null, keywords: ["notes", "sidebar", "files", "tree"] },
+  { id: "rail.toggle", title: "Collapse or expand navigation rail", shortcut: "Ctrl+Shift+E", keywords: ["navigation", "rail", "menu", "collapse", "expand", "icons"] },
+  { id: "help.shortcuts", title: "Show keyboard shortcuts", shortcut: null, keywords: ["help", "shortcuts", "keys", "chords", "cheatsheet", "?"] },
   { id: "data.sheet", title: "Open CSV spreadsheet", shortcut: null, keywords: ["data", "table", "csv", "spreadsheet", "hoja", "formula"] },
   { id: "data.notes", title: "Open note views", shortcut: null, keywords: ["metadata", "frontmatter", "dataview", "database", "table", "board", "kanban", "calendar", "calendario"] },
   { id: "study.review", title: "Open study review", shortcut: null, keywords: ["study", "cards", "FSRS", "recall", "derivation"] },

@@ -15,6 +15,7 @@ import { useAgent } from "./agent";
 import { useAgentContext } from "./agentContext";
 import { useCli } from "./cli";
 import { usePanes } from "./panes";
+import { resetPlannerStores } from "./plannerReset";
 import { reportError } from "./toast";
 import { useUi } from "./ui";
 
@@ -53,6 +54,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     useAgent.getState().reset();
     useAgentContext.getState().clear();
     useCli.setState({ templates: [], loaded: false });
+    resetPlannerStores();
     useUi.getState().setWelcomeOpen(false);
     useUi.setState({ noteFolder: null, newNoteOpen: false });
     set({ current: ws, notes: [], stats: null, indexer: IDLE });

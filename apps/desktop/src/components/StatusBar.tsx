@@ -6,6 +6,7 @@ import { usePanes } from "../stores/panes";
 import { useTheme } from "../stores/theme";
 import { useWorkspace } from "../stores/workspace";
 import { MoonIcon, SunIcon } from "./Icons";
+import { FocusPill } from "./planner/FocusPill";
 
 export function StatusBar() {
   const stats = useWorkspace((s) => s.stats);
@@ -49,7 +50,9 @@ export function StatusBar() {
         </span>
       )}
       {ix.last && ix.lastAt !== null && <span className="text-faint">last: {ix.last}, {relTime(ix.lastAt)}</span>}
-      <span className="ml-auto">{panes} {panes === 1 ? "pane" : "panes"}</span>
+      <span className="ml-auto" />
+      <FocusPill />
+      <span>{panes} {panes === 1 ? "pane" : "panes"}</span>
       <button
         type="button"
         onClick={() => runCommand("theme.toggle")}

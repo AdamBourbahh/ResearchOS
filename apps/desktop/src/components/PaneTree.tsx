@@ -1,6 +1,6 @@
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { lazy, Suspense } from "react";
-import { leaves, type PaneLeaf, type PaneNode } from "../lib/paneTree";
+import { leaves, PLANNER_KINDS, type PaneLeaf, type PaneNode, type PlannerKind } from "../lib/paneTree";
 import { emitApp } from "../lib/bus";
 import { formatShortcut } from "../keymap";
 import { runCommand } from "../actions";
@@ -21,6 +21,15 @@ const AgentPane = lazy(() => import("./agent/AgentPane"));
 const StudyPane = lazy(() => import("./study/StudyPane"));
 const DataPane = lazy(() => import("./data/DataPane"));
 const CliPane = lazy(() => import("./agent/CliPane"));
+const TodayPane = lazy(() => import("./planner/TodayPane"));
+const TasksPane = lazy(() => import("./planner/TasksPane"));
+const SchedulePane = lazy(() => import("./planner/SchedulePane"));
+const FocusPane = lazy(() => import("./planner/FocusPane"));
+const GradesPane = lazy(() => import("./planner/GradesPane"));
+const SettingsPane = lazy(() => import("./planner/SettingsPane"));
+
+const PLANNER_TITLE: Record<PlannerKind, string> = { today: "Today", tasks: "Tasks", schedule: "Schedule", focus: "Focus", grades: "Grades", settings: "Settings" };
+const isPlanner = (kind: string | undefined): kind is PlannerKind => PLANNER_KINDS.some((k) => k === kind);
 
 export function PaneTree() {
   const root = usePanes((s) => s.root);
@@ -65,8 +74,9 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
   const focus = usePanes((s) => s.focus);
   const close = usePanes((s) => s.close);
 
+  const planner = content && isPlanner(content.kind) ? content.kind : null;
   const title =
-    content?.kind === "data" ? "Data" : content?.kind === "study" ? "Study" : content?.kind === "agent" ? "Agent Hub" : content?.kind === "cli" ? "CLI agent" : content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
+    planner ? PLANNER_TITLE[planner] : content?.kind === "data" ? "Data" : content?.kind === "study" ? "Study" : content?.kind === "agent" ? "Agent Hub" : content?.kind === "cli" ? "CLI agent" : content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
       ? content.scope.type === "global"
         ? "Graph"
         : `Graph · ${graphNote?.title ?? content.scope.note}`
@@ -74,7 +84,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
 
   return (
     <section
-      aria-label={content?.kind === "data" ? "Pane: data" : content?.kind === "study" ? "Pane: study" : content?.kind === "agent" ? "Pane: agent hub" : content?.kind === "cli" ? "Pane: CLI agent" : content?.kind === "literature" ? "Pane: literature" : content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
+      aria-label={planner ? `Pane: ${PLANNER_TITLE[planner].toLowerCase()}` : content?.kind === "data" ? "Pane: data" : content?.kind === "study" ? "Pane: study" : content?.kind === "agent" ? "Pane: agent hub" : content?.kind === "cli" ? "Pane: CLI agent" : content?.kind === "literature" ? "Pane: literature" : content?.kind === "lab" ? "Pane: lab" : content?.kind === "graph" ? "Pane: graph" : note ? `Pane: ${note.title}` : "Empty pane"}
       data-focused={focused}
       onMouseDownCapture={() => focus(leaf.id)}
       onFocusCapture={() => focus(leaf.id)}
@@ -131,7 +141,19 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-hidden">
-        {content?.kind === "data" ? (
+        {content?.kind === "today" ? (
+          <Suspense fallback={<Loading />}><TodayPane /></Suspense>
+        ) : content?.kind === "tasks" ? (
+          <Suspense fallback={<Loading />}><TasksPane /></Suspense>
+        ) : content?.kind === "schedule" ? (
+          <Suspense fallback={<Loading />}><SchedulePane /></Suspense>
+        ) : content?.kind === "focus" ? (
+          <Suspense fallback={<Loading />}><FocusPane /></Suspense>
+        ) : content?.kind === "grades" ? (
+          <Suspense fallback={<Loading />}><GradesPane /></Suspense>
+        ) : content?.kind === "settings" ? (
+          <Suspense fallback={<Loading />}><SettingsPane /></Suspense>
+        ) : content?.kind === "data" ? (
           <Suspense fallback={<Loading />}><DataPane tab={content.tab} leafId={leaf.id} /></Suspense>
         ) : content?.kind === "study" ? (
           <Suspense fallback={<Loading />}><StudyPane tab={content.tab} leafId={leaf.id} /></Suspense>

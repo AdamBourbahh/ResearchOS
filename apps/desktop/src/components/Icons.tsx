@@ -77,3 +77,55 @@ export const SearchIcon = () => (
 export const DataIcon = () => (
   <Svg><rect x="2.5" y="3" width="11" height="10" rx="1.3" /><path d="M2.5 6.4h11m-11 3.2h11M7 6.4V13" /></Svg>
 );
+
+export const TodayIcon = () => (
+  <Svg><rect x="2.5" y="3.2" width="11" height="10.3" rx="1.5" /><path d="M2.5 6.4h11M5.6 2v2.4M10.4 2v2.4" /><rect x="5.4" y="8.4" width="2.4" height="2.4" rx=".4" /></Svg>
+);
+export const TasksIcon = () => (
+  <Svg><path d="M2.6 4.2l1.1 1.1 1.9-2M2.6 8.6l1.1 1.1 1.9-2M2.6 13l1.1 1.1M7.6 4.4h5.8M7.6 8.8h5.8M7.6 13.2h5.8" /></Svg>
+);
+export const ScheduleIcon = () => (
+  <Svg><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 6h12M6 6v7.5M10 6v7.5" /></Svg>
+);
+export const FocusIcon = () => (
+  <Svg><circle cx="8" cy="9" r="5" /><path d="M8 6.2V9l1.8 1.2M6.4 2h3.2" /></Svg>
+);
+export const GradesIcon = () => (
+  <Svg><path d="M2.5 12.8V3.2M2.5 12.8h11M5.2 10.4V8M8 10.4V5.4M10.8 10.4V6.8" /></Svg>
+);
+export const NotesIcon = () => (
+  <Svg><path d="M4 2.5h5.2L12.5 5.8V13a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM9 2.6v3.4h3.4M5.6 8.4h4.8M5.6 10.8h4.8" /></Svg>
+);
+export const SettingsIcon = () => (
+  <Svg><circle cx="8" cy="8" r="2" /><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" /></Svg>
+);
+export const PlayIcon = () => (
+  <Svg size={12}><path d="M4.6 2.8l7 5.2-7 5.2z" /></Svg>
+);
+export const PauseIcon = () => (
+  <Svg size={12}><path d="M5 3v10M11 3v10" /></Svg>
+);
+export const StopIcon = () => (
+  <Svg size={12}><rect x="3.6" y="3.6" width="8.8" height="8.8" rx="1" /></Svg>
+);
+export const SkipIcon = () => (
+  <Svg size={12}><path d="M3.4 3l6 5-6 5zM12.4 3v10" /></Svg>
+);
+export const ChevronLeftIcon = () => (
+  <Svg size={12}><path d="M10 3.4L5.4 8l4.6 4.6" /></Svg>
+);
+export const ChevronRightIcon = () => (
+  <Svg size={12}><path d="M6 3.4L10.6 8 6 12.6" /></Svg>
+);
+export const ArrowUpIcon = () => (
+  <Svg size={12}><path d="M8 13V3.5M4 7l4-4 4 4" /></Svg>
+);
+export const ArrowDownIcon = () => (
+  <Svg size={12}><path d="M8 3v9.5M4 9l4 4 4-4" /></Svg>
+);
+export const HelpIcon = () => (
+  <Svg><circle cx="8" cy="8" r="5.8" /><path d="M6.2 6.2a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.3M8 11.4v.2" /></Svg>
+);
+export const PanelLeftIcon = () => (
+  <Svg><path d="M6 3.4L10.6 8 6 12.6" /></Svg>
+);

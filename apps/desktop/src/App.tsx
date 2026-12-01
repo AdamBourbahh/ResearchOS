@@ -8,6 +8,10 @@ import { Welcome } from "./components/Welcome";
 import { commandEntries } from "./commands";
 import { commandsRegister, appReady } from "./ipc/workspace";
 import { installKeymap } from "./keymap";
+import { installChords } from "./lib/planner/chords";
+import { CHORD_MAP } from "./lib/planner/nav";
+import { installPlannerSync } from "./lib/planner/sync";
+import { ShortcutHelp } from "./components/ShortcutHelp";
 import { reportError } from "./stores/toast";
 import { useUi } from "./stores/ui";
 import { useWorkspace } from "./stores/workspace";
@@ -19,6 +23,8 @@ export function App() {
 
   useEffect(() => {
     const off = installKeymap(window, runCommand);
+    const offChords = installChords(window, { map: CHORD_MAP, run: runCommand, onHelp: () => runCommand("help.shortcuts") });
+    const offSync = installPlannerSync();
     void commandsRegister(commandEntries()).catch(reportError);
     void useWorkspace.getState().boot();
     const raf = requestAnimationFrame(() => {
@@ -28,6 +34,8 @@ export function App() {
     });
     return () => {
       off();
+      offChords();
+      offSync();
       cancelAnimationFrame(raf);
     };
   }, []);
@@ -37,6 +45,7 @@ export function App() {
       {!booted ? null : hasWorkspace && !welcomeOpen ? <Shell /> : <Welcome />}
       <Palette />
       <NewNotePrompt />
+      <ShortcutHelp />
       <Toasts />
     </>
   );

@@ -10,6 +10,10 @@ export const RESULT_LIMIT = 50;
 const kinds: SearchKind[] = ["note", "paper", "sota", "command"];
 if (workbenchVisible.lab) kinds.push("run", "hypothesis");
 
+/** `+ buy milk fri 18:00 #math`: the palette turns into a task quick-add line. */
+export const isQuickAdd = (text: string): boolean => text.startsWith("+");
+export const quickAddText = (text: string): string => text.replace(/^\+\s*/, "");
+
 /** Monotonic request counter: only the latest request may write results. */
 let seq = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -19,7 +23,7 @@ interface PaletteState {
   query: string;
   hits: SearchHit[];
   selected: number;
-  show: () => void;
+  show: (initial?: string) => void;
   hide: () => void;
   setQuery: (text: string) => void;
   /** Immediate (non-debounced) search; stale responses are dropped. */
@@ -32,9 +36,9 @@ export const usePalette = create<PaletteState>((set, get) => ({
   query: "",
   hits: [],
   selected: 0,
-  show: () => {
-    set({ open: true, query: "", hits: [], selected: 0 });
-    void get().search("");
+  show: (initial = "") => {
+    set({ open: true, query: initial, hits: [], selected: 0 });
+    if (!isQuickAdd(initial)) void get().search(initial);
   },
   hide: () => {
     seq++;
@@ -44,6 +48,11 @@ export const usePalette = create<PaletteState>((set, get) => ({
   setQuery: (text) => {
     set({ query: text });
     clearTimeout(timer);
+    if (isQuickAdd(text)) {
+      seq++;
+      set({ hits: [], selected: 0 });
+      return;
+    }
     timer = setTimeout(() => void get().search(text), DEBOUNCE_MS);
   },
   search: async (text) => {

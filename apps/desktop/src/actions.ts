@@ -1,9 +1,13 @@
 import { PALETTE_COMMAND } from "./keymap";
 import { nf } from "./lib/format";
 import { pickFolder } from "./ipc/workspace";
+import { clock } from "./lib/planner/dates";
+import { remaining, PHASE_LABEL } from "./lib/planner/pomodoro";
+import { useFocus } from "./stores/focus";
 import { useEditorPrefs } from "./stores/editorPrefs";
 import { usePalette } from "./stores/palette";
 import { usePanes } from "./stores/panes";
+import type { PlannerKind } from "./lib/paneTree";
 import { useAgent } from "./stores/agent";
 import { useAgentContext } from "./stores/agentContext";
 import { currentChip } from "./lib/pinning";
@@ -32,6 +36,46 @@ export function runCommand(id: string): void {
       else p.show();
       break;
     }
+    case "planner.today":
+    case "planner.tasks":
+    case "planner.schedule":
+    case "planner.focus":
+    case "planner.grades":
+    case "planner.settings":
+      if (hasWorkspace) panes.showPlanner(id.slice("planner.".length) as PlannerKind);
+      break;
+    case "planner.quickAdd":
+      if (hasWorkspace) usePalette.getState().show("+ ");
+      break;
+    case "focus.start": {
+      if (!hasWorkspace) break;
+      const f = useFocus.getState();
+      if (f.state.status === "running") notify("The timer is already running");
+      else {
+        f.start();
+        const st = useFocus.getState().state;
+        notify(`${PHASE_LABEL[st.phase]} started: ${clock(remaining(st, Date.now()))}`);
+      }
+      break;
+    }
+    case "focus.stop": {
+      const f = useFocus.getState();
+      if (f.state.status === "idle") notify("The timer is not running");
+      else f.stop();
+      break;
+    }
+    case "nav.notes":
+      if (hasWorkspace) {
+        useUi.getState().showSidebar();
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('nav[aria-label="Notes sidebar"] button, nav[aria-label="Notes sidebar"] input')?.focus());
+      }
+      break;
+    case "rail.toggle":
+      useUi.getState().toggleRail();
+      break;
+    case "help.shortcuts":
+      useUi.getState().setShortcutsOpen(true);
+      break;
     case "pane.splitRight":
       if (hasWorkspace) panes.split("row");
       break;

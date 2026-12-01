@@ -7,7 +7,8 @@ import { highlightSegments } from "../lib/highlight";
 import { chipFromHit } from "../lib/chips";
 import { workbenchVisible } from "../lib/workbenchVisibility";
 import { useAgentContext } from "../stores/agentContext";
-import { usePalette } from "../stores/palette";
+import { isQuickAdd, quickAddText, usePalette } from "../stores/palette";
+import { QuickPreview, submitQuickAdd } from "./planner/QuickAdd";
 import { usePanes } from "../stores/panes";
 import { notify } from "../stores/toast";
 import { PinIcon } from "./Icons";
@@ -52,6 +53,7 @@ function PaletteDialog() {
   const hits = usePalette((s) => s.hits);
   const selected = usePalette((s) => s.selected);
   const listRef = useRef<HTMLUListElement>(null);
+  const quickMode = isQuickAdd(query);
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
@@ -67,6 +69,11 @@ function PaletteDialog() {
       p.move(-1);
     } else if (e.key === "Enter") {
       e.preventDefault();
+      if (isQuickAdd(p.query)) {
+        const text = quickAddText(p.query);
+        if (text.trim()) void submitQuickAdd(text).then((task) => task && usePalette.getState().hide());
+        return;
+      }
       const hit = p.hits[p.selected];
       if (hit && workbenchVisible.agent && (e.ctrlKey || e.metaKey)) pinHit(hit);
       else if (hit) activateHit(hit);
@@ -95,10 +102,16 @@ function PaletteDialog() {
           aria-label="Search notes, entities and commands"
           value={query}
           onChange={(e) => usePalette.getState().setQuery(e.target.value)}
-          placeholder={workbenchVisible.lab ? "Search notes, papers, lab, commands" : "Search notes, papers, commands"}
+          placeholder={workbenchVisible.lab ? "Search notes, papers, lab, commands. Start with + to add a task" : "Search notes, papers, commands. Start with + to add a task"}
           className="border-b border-line bg-transparent px-3.5 py-2.5 text-lg outline-none placeholder:text-faint"
         />
-        <ul id="palette-list" ref={listRef} role="listbox" className="min-h-0 flex-1 overflow-auto py-1">
+        {quickMode && (
+          <div className="grid gap-1.5 px-3.5 py-3" aria-label="Quick add task">
+            <span className="text-2xs text-faint">New task</span>
+            <QuickPreview text={quickAddText(query)} />
+          </div>
+        )}
+        <ul id="palette-list" hidden={quickMode} ref={listRef} role="listbox" className="min-h-0 flex-1 overflow-auto py-1">
           {hits.length === 0 && <li className="px-3.5 py-6 text-center text-sm text-faint">{query ? "No matches" : "Type to search"}</li>}
           {hits.map((h, i) => {
             const prev = hits[i - 1];
@@ -153,7 +166,7 @@ function PaletteDialog() {
           <span>{"\u21B5"} open</span>
           {workbenchVisible.agent && <span>{formatShortcut("Ctrl")}{"↵"} pin to agent</span>}
           <span>esc close</span>
-          <span className="ml-auto tabular-nums">{hits.length} results</span>
+          {!quickMode && <span className="ml-auto tabular-nums">{hits.length} results</span>}
         </div>
       </div>
     </div>
