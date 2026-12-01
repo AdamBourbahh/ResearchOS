@@ -78,3 +78,11 @@ keyboard-first (everything reachable from Ctrl/Cmd+K); virtualized lists; Canvas
   CLI 2.12.6): tauri 2.13.0 moved to gtk 0.19 while `tauri-plugin-dialog` 2.8.4 still needs
   gtk 0.18 (resolver conflict, even on Windows). Bump all together once the plugins catch up.
 - Two npm packages: repo root (Tauri CLI only) and `apps/desktop` (own lockfile).
+
+## Linux notes
+- Needs `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+  libssl-dev patchelf file rpm`. `pnpm tauri build` merges `src-tauri/tauri.linux.conf.json`
+  and writes `.deb`, `.rpm` and AppImage under `target/release/bundle/`, with
+  `researchos-mcp` installed next to `researchos` in `/usr/bin`.
+- Pushing a `v*` tag runs `.github/workflows/release-linux.yml`, which attaches the three
+  packages to the GitHub release.
