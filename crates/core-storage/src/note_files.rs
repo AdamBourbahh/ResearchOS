@@ -21,11 +21,11 @@ fn invalid(message: impl Into<String>) -> StorageError {
     StorageError::Invalid(message.into())
 }
 
-fn join(base: Option<&str>, name: &str) -> String {
+pub(crate) fn join(base: Option<&str>, name: &str) -> String {
     base.map_or_else(|| name.to_owned(), |base| format!("{base}/{name}"))
 }
 
-fn parts(path: &str) -> (Option<&str>, &str) {
+pub(crate) fn parts(path: &str) -> (Option<&str>, &str) {
     path.rsplit_once('/')
         .map_or((None, path), |(dir, name)| (Some(dir), name))
 }
@@ -38,13 +38,88 @@ fn checked_path(path: &str) -> Result<()> {
     }
 }
 
-fn same_path(a: &str, b: &str) -> bool {
+pub(crate) fn same_path(a: &str, b: &str) -> bool {
     a == b || (cfg!(windows) && a.to_lowercase() == b.to_lowercase())
 }
 
-fn rename_item(source: &Path, destination: &Path, case_only: bool) -> io::Result<()> {
+/// Top-level folders the app itself relies on; never moved, renamed or trashed by the user.
+const STRUCTURAL_FOLDERS: [&str; 7] = [
+    "library",
+    "experiments",
+    "sota",
+    "hypotheses",
+    "courses",
+    "planner",
+    ".researchos",
+];
+
+/// True for a top-level structural folder (`library`, `courses`, ...).
+pub(crate) fn is_structural(rel: &str) -> bool {
+    !rel.contains('/')
+        && STRUCTURAL_FOLDERS
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(rel))
+}
+
+/// Which kinds of folder content a note-tree operation may carry along.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    /// The note explorer: directories must contain nothing but notes.
+    NoteTree,
+    /// The file manager: handles every kind of file.
+    AnyFiles,
+}
+
+/// Rename `source` to `destination` without ever replacing something that exists there.
+///
+/// `fs::rename` replaces an existing destination on both Unix and Windows, so the target is
+/// first claimed by creating it exclusively (an empty file or directory: this fails with
+/// [`StorageError::Conflict`] when anything already exists). Just before the rename the claim
+/// is re-checked to still be the empty placeholder this call created; only then is it
+/// replaced by `source`. A failed rename releases the claim.
+pub(crate) fn rename_noreplace(source: &Path, destination: &Path) -> Result<()> {
+    let directory = fs::symlink_metadata(source)?.is_dir();
+    let taken = |error: io::Error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            StorageError::Conflict(format!("{} already exists", destination.display()))
+        } else {
+            error.into()
+        }
+    };
+    if directory {
+        fs::create_dir(destination).map_err(taken)?;
+    } else {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(destination)
+            .map_err(taken)?;
+    }
+    let placeholder_intact = if directory {
+        fs::read_dir(destination).is_ok_and(|mut entries| entries.next().is_none())
+    } else {
+        fs::symlink_metadata(destination).is_ok_and(|meta| meta.is_file() && meta.len() == 0)
+    };
+    if !placeholder_intact {
+        return Err(StorageError::Conflict(format!(
+            "{} was created concurrently",
+            destination.display()
+        )));
+    }
+    fs::rename(source, destination).inspect_err(|_| {
+        // Release our own placeholder; `remove_dir` only succeeds while it is still empty.
+        let _ = if directory {
+            fs::remove_dir(destination)
+        } else {
+            fs::remove_file(destination)
+        };
+    })?;
+    Ok(())
+}
+
+pub(crate) fn rename_item(source: &Path, destination: &Path, case_only: bool) -> Result<()> {
     if !case_only {
-        return fs::rename(source, destination);
+        return rename_noreplace(source, destination);
     }
     let parent = source
         .parent()
@@ -54,20 +129,21 @@ fn rename_item(source: &Path, destination: &Path, case_only: bool) -> io::Result
         .tempdir_in(parent)?;
     let intermediate = stage.path().join("entry");
     fs::rename(source, &intermediate)?;
-    if let Err(error) = fs::rename(&intermediate, destination) {
-        if let Err(restore) = fs::rename(&intermediate, source) {
+    if let Err(error) = rename_noreplace(&intermediate, destination) {
+        if let Err(restore) = rename_noreplace(&intermediate, source) {
             let recovery = stage.keep();
             return Err(io::Error::other(format!(
                 "{error}; restore failed ({restore}); original at {}",
                 recovery.display()
-            )));
+            ))
+            .into());
         }
         return Err(error);
     }
     Ok(())
 }
 
-fn exists(path: &Path) -> io::Result<bool> {
+pub(crate) fn exists(path: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -90,26 +166,65 @@ struct LinkEdit {
 }
 
 impl Index {
+    /// Note-explorer operations. Moving or trashing refuses structural top-level folders and
+    /// folders holding anything but notes (those go through the file manager's `file_operation`).
     pub fn note_file_operation(&self, operation: NoteFileOperation) -> Result<NoteFileResult> {
         let _files = self.note_file_operations.lock();
         match operation {
-            NoteFileOperation::Move { path, folder, name } => {
-                self.move_entry(self.note_entry(&path)?, folder.as_deref(), name.as_deref())
-            }
+            NoteFileOperation::Move { path, folder, name } => self
+                .move_note_entry(&path, folder.as_deref(), name.as_deref(), Scope::NoteTree)
+                .map(|(result, _)| result),
             NoteFileOperation::Copy { path, folder } => {
-                self.copy_entry(self.note_entry(&path)?, folder.as_deref())
+                self.copy_note_entry(&path, folder.as_deref())
             }
-            NoteFileOperation::Trash { path } => {
-                let entry = self.note_entry(&path)?;
-                let removed = self.entry_index_paths(&entry)?;
-                trash::delete(&entry.abs).map_err(|error| io::Error::other(error.to_string()))?;
-                self.apply_with_removals(&[], false, removed)?;
-                Ok(NoteFileResult {
-                    destination: None,
-                    links_updated: 0,
-                })
-            }
+            NoteFileOperation::Trash { path } => self.trash_note_entry(&path, Scope::NoteTree),
         }
+    }
+
+    /// Caller holds `note_file_operations`. Returns the result and the workspace-relative
+    /// notes whose links were rewritten.
+    pub(crate) fn move_note_entry(
+        &self,
+        path: &str,
+        folder: Option<&str>,
+        name: Option<&str>,
+        scope: Scope,
+    ) -> Result<(NoteFileResult, Vec<String>)> {
+        let entry = self.note_entry(path)?;
+        guard_entry(&entry, scope)?;
+        self.move_entry(entry, folder, name)
+    }
+
+    /// Caller holds `note_file_operations`.
+    pub(crate) fn copy_note_entry(
+        &self,
+        path: &str,
+        folder: Option<&str>,
+    ) -> Result<NoteFileResult> {
+        self.copy_entry(self.note_entry(path)?, folder)
+    }
+
+    /// Caller holds `note_file_operations`.
+    pub(crate) fn trash_note_entry(&self, path: &str, scope: Scope) -> Result<NoteFileResult> {
+        let entry = self.note_entry(path)?;
+        guard_entry(&entry, scope)?;
+        self.trash_resolved(entry.rel, &entry.abs, entry.directory)?;
+        Ok(NoteFileResult {
+            destination: None,
+            links_updated: 0,
+        })
+    }
+
+    /// Send `abs` (workspace path `rel`) to the OS trash and drop its index rows.
+    pub(crate) fn trash_resolved(&self, rel: &str, abs: &Path, directory: bool) -> Result<()> {
+        let removed = if directory {
+            self.paths_under(rel)?
+        } else {
+            vec![rel.to_owned()]
+        };
+        trash::delete(abs).map_err(|error| io::Error::other(error.to_string()))?;
+        self.apply_with_removals(&[], false, removed)?;
+        Ok(())
     }
 
     fn note_entry<'a>(&self, rel: &'a str) -> Result<Entry<'a>> {
@@ -168,7 +283,7 @@ impl Index {
         entry: Entry<'_>,
         folder: Option<&str>,
         name: Option<&str>,
-    ) -> Result<NoteFileResult> {
+    ) -> Result<(NoteFileResult, Vec<String>)> {
         let dir = self.validate_destination(&entry, folder)?;
         let current = parts(entry.rel).1;
         let name = match name {
@@ -196,10 +311,13 @@ impl Index {
         let rel = join(folder, &name);
         let dest = dir.join(name);
         if rel == entry.rel {
-            return Ok(NoteFileResult {
-                destination: Some(rel),
-                links_updated: 0,
-            });
+            return Ok((
+                NoteFileResult {
+                    destination: Some(rel),
+                    links_updated: 0,
+                },
+                Vec::new(),
+            ));
         }
         let case_only = same_path(entry.rel, &rel);
         if exists(&dest)?
@@ -228,10 +346,18 @@ impl Index {
                 .chain(edits.iter().map(|edit| edit.after_path.clone()))
                 .collect::<Vec<_>>();
             self.apply_with_removals(&paths, true, old_paths.clone())?;
-            Ok(NoteFileResult {
-                destination: Some(rel.clone()),
-                links_updated: edits.iter().map(|e| e.count).sum(),
-            })
+            let mut relinked: Vec<String> = edits
+                .iter()
+                .filter_map(|edit| self.relativise(&edit.after_path))
+                .collect();
+            relinked.sort();
+            Ok((
+                NoteFileResult {
+                    destination: Some(rel.clone()),
+                    links_updated: edits.iter().map(|e| e.count).sum(),
+                },
+                relinked,
+            ))
         })();
         if let Err(error) = outcome {
             for edit in edits[..written].iter().rev() {
@@ -290,31 +416,9 @@ impl Index {
             .prefix(".ros-copy-")
             .tempdir_in(dir)?;
         let copy = staging.path().join("entry");
-        if entry.directory {
-            for item in WalkDir::new(&entry.abs) {
-                let item = item.map_err(io::Error::other)?;
-                let metadata = fs::symlink_metadata(item.path())?;
-                if is_link(&metadata) || !(metadata.is_dir() || metadata.is_file()) {
-                    return Err(invalid("This folder contains a linked or unsupported file"));
-                }
-                let tail = item
-                    .path()
-                    .strip_prefix(&entry.abs)
-                    .map_err(io::Error::other)?;
-                let out = copy.join(tail);
-                if metadata.is_dir() {
-                    fs::create_dir(out)?;
-                } else {
-                    fs::copy(item.path(), out)?;
-                }
-            }
-        } else {
-            fs::copy(&entry.abs, &copy)?;
-        }
-        if exists(&dest)? {
-            return Err(StorageError::Conflict(format!("{rel:?} already exists")));
-        }
-        fs::rename(&copy, &dest)?;
+        copy_tree(&entry.abs, entry.directory, &copy)?;
+        // Never replaces a target created since the unique name was chosen.
+        rename_noreplace(&copy, &dest)?;
         if let Err(error) = self.apply(std::slice::from_ref(&dest), true) {
             fs::rename(&dest, &copy).map_err(|restore| {
                 io::Error::other(format!(
@@ -403,7 +507,74 @@ impl Index {
     }
 }
 
-fn replaced_path(path: &str, source: &str, destination: &str) -> String {
+/// Copy a file or folder tree to `out` (which must not exist). Links and special files are
+/// refused so a copy never reaches outside the source.
+pub(crate) fn copy_tree(source: &Path, directory: bool, out: &Path) -> Result<()> {
+    if !directory {
+        fs::copy(source, out)?;
+        return Ok(());
+    }
+    for item in WalkDir::new(source) {
+        let item = item.map_err(io::Error::other)?;
+        let metadata = fs::symlink_metadata(item.path())?;
+        if is_link(&metadata) || !(metadata.is_dir() || metadata.is_file()) {
+            return Err(invalid("This folder contains a linked or unsupported file"));
+        }
+        let tail = item.path().strip_prefix(source).map_err(io::Error::other)?;
+        let target = out.join(tail);
+        if metadata.is_dir() {
+            fs::create_dir(target)?;
+        } else {
+            fs::copy(item.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Structural folders are never moved or trashed; in the note tree a folder may only carry
+/// notes (anything else would move or vanish without the index or link rewriting knowing).
+fn guard_entry(entry: &Entry<'_>, scope: Scope) -> Result<()> {
+    if is_structural(entry.rel) {
+        return Err(invalid(format!(
+            "{:?} is a workspace folder the app relies on",
+            entry.rel
+        )));
+    }
+    if scope == Scope::NoteTree && entry.directory && holds_non_note_data(entry)? {
+        return Err(invalid(
+            "This folder contains files that are not notes. Use the file manager to move or delete it",
+        ));
+    }
+    Ok(())
+}
+
+fn holds_non_note_data(entry: &Entry<'_>) -> Result<bool> {
+    for item in WalkDir::new(&entry.abs).min_depth(1) {
+        let item = item.map_err(io::Error::other)?;
+        let metadata = fs::symlink_metadata(item.path())?;
+        if is_link(&metadata) {
+            return Ok(true);
+        }
+        if metadata.is_dir() {
+            continue;
+        }
+        let tail = item
+            .path()
+            .strip_prefix(&entry.abs)
+            .map_err(io::Error::other)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let is_note = metadata.is_file()
+            && id_for_rel(&format!("{}/{tail}", entry.rel))
+                .is_some_and(|id| id.parse::<NoteId>().is_ok());
+        if !is_note {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn replaced_path(path: &str, source: &str, destination: &str) -> String {
     if let Some(rest) = path.strip_prefix(source)
         && (rest.is_empty() || rest.starts_with('/'))
     {
@@ -470,5 +641,113 @@ fn rewrite_links(
     } else {
         output.push_str(&text[offset..]);
         Some((output, count))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn structural_folders_are_top_level_only_and_case_insensitive() {
+        for name in [
+            "library",
+            "Experiments",
+            "SOTA",
+            "hypotheses",
+            "courses",
+            "planner",
+            ".researchos",
+        ] {
+            assert!(is_structural(name), "{name}");
+        }
+        assert!(!is_structural("courses/c1"));
+        assert!(!is_structural("notes"));
+    }
+
+    #[test]
+    fn rename_noreplace_moves_files_and_folders_into_free_names() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let root = dir.path();
+        fs::write(root.join("a.txt"), "a").expect("file");
+        rename_noreplace(&root.join("a.txt"), &root.join("b.txt")).expect("file move");
+        assert_eq!(fs::read_to_string(root.join("b.txt")).expect("read"), "a");
+        assert!(!root.join("a.txt").exists());
+        fs::create_dir_all(root.join("d/inner")).expect("dir");
+        fs::write(root.join("d/inner/x.txt"), "x").expect("nested");
+        rename_noreplace(&root.join("d"), &root.join("e")).expect("dir move");
+        assert_eq!(
+            fs::read_to_string(root.join("e/inner/x.txt")).expect("read"),
+            "x"
+        );
+        assert!(!root.join("d").exists());
+    }
+
+    #[test]
+    fn rename_noreplace_never_replaces_an_existing_target() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let root = dir.path();
+        fs::write(root.join("a.txt"), "new").expect("source");
+        fs::write(root.join("b.txt"), "precious").expect("target");
+        assert!(matches!(
+            rename_noreplace(&root.join("a.txt"), &root.join("b.txt")),
+            Err(StorageError::Conflict(_))
+        ));
+        assert_eq!(
+            fs::read_to_string(root.join("b.txt")).expect("kept"),
+            "precious"
+        );
+        assert_eq!(fs::read_to_string(root.join("a.txt")).expect("src"), "new");
+        // An existing empty folder is protected too (a plain rename would replace it).
+        fs::create_dir(root.join("src")).expect("src dir");
+        fs::create_dir(root.join("empty")).expect("target dir");
+        assert!(matches!(
+            rename_noreplace(&root.join("src"), &root.join("empty")),
+            Err(StorageError::Conflict(_))
+        ));
+        assert!(root.join("src").is_dir());
+    }
+
+    #[test]
+    fn concurrent_renames_to_one_target_have_exactly_one_winner() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let root = dir.path();
+        let target = root.join("target.txt");
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let source = root.join(format!("src-{i}.txt"));
+                fs::write(&source, format!("content-{i}")).expect("source");
+                let target = target.clone();
+                std::thread::spawn(move || (i, rename_noreplace(&source, &target)))
+            })
+            .collect();
+        let results: Vec<_> = handles
+            .into_iter()
+            .map(|h| h.join().expect("thread"))
+            .collect();
+        let winners: Vec<_> = results.iter().filter(|(_, r)| r.is_ok()).collect();
+        assert_eq!(winners.len(), 1, "{results:?}");
+        let (winner, _) = winners[0];
+        assert_eq!(
+            fs::read_to_string(&target).expect("target"),
+            format!("content-{winner}")
+        );
+        for (i, result) in &results {
+            if i != winner {
+                assert!(matches!(result, Err(StorageError::Conflict(_))));
+                assert!(
+                    root.join(format!("src-{i}.txt")).is_file(),
+                    "loser keeps its file"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn failed_rename_releases_the_claimed_placeholder() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let missing = dir.path().join("nope.txt");
+        assert!(rename_noreplace(&missing, &dir.path().join("t.txt")).is_err());
+        assert!(!dir.path().join("t.txt").exists());
     }
 }

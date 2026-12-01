@@ -30,6 +30,8 @@ pub struct Sheets {
 #[derive(Debug)]
 struct Sheet {
     file: SheetFile,
+    /// [`stamp`] of the file when `offsets` were scanned.
+    fs_stamp: String,
     delimiter: u8,
     bom: bool,
     crlf: bool,
@@ -49,12 +51,21 @@ fn changed() -> StorageError {
     StorageError::Conflict("The CSV changed on disk. Reload it before saving or continuing.".into())
 }
 
+/// Cheap file stamp (length + mtime): only a hint that the cached scan may still be valid.
+/// The public revision is the content hash ([`content_hash`]).
 fn stamp(meta: &Metadata) -> Result<String> {
     let mtime = meta
         .modified()?
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
     Ok(format!("{}-{}", meta.len(), mtime.as_nanos()))
+}
+
+/// Revision of a CSV: blake3 of its bytes, hex.
+fn content_hash(path: &Path) -> Result<String> {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update_reader(File::open(path)?)?;
+    Ok(hasher.finalize().to_hex().to_string())
 }
 
 fn reader(file: File, delimiter: u8) -> Reader<File> {
@@ -124,7 +135,13 @@ fn dialect(path: &Path) -> Result<(u8, bool, bool)> {
 }
 
 impl Sheet {
-    fn scan(path: &Path, relative: String, revision: String, closed: &AtomicBool) -> Result<Self> {
+    fn scan(
+        path: &Path,
+        relative: String,
+        revision: String,
+        fs_stamp: String,
+        closed: &AtomicBool,
+    ) -> Result<Self> {
         if path.metadata()?.len() > MAX_BYTES {
             return Err(invalid(
                 "The sheet editor supports CSV files up to 256 MiB.",
@@ -155,7 +172,7 @@ impl Sheet {
         if width > MAX_COLUMNS {
             return Err(invalid("A sheet can contain up to 256 columns."));
         }
-        if stamp(&path.metadata()?)? != revision {
+        if stamp(&path.metadata()?)? != fs_stamp {
             return Err(changed());
         }
         let headers = (0..width)
@@ -168,6 +185,7 @@ impl Sheet {
                 revision,
                 row_count: offsets.len() as u32,
             },
+            fs_stamp,
             delimiter,
             bom,
             crlf,
@@ -178,10 +196,19 @@ impl Sheet {
 
     fn open_reader(&self, path: &Path) -> Result<Reader<File>> {
         let file = File::open(path)?;
-        if stamp(&file.metadata()?)? != self.file.revision {
+        if stamp(&file.metadata()?)? != self.fs_stamp {
             return Err(changed());
         }
         Ok(reader(file, self.delimiter))
+    }
+
+    /// Hash the file now and fail with a conflict unless it still has the loaded revision.
+    fn ensure_content(&self, path: &Path) -> Result<()> {
+        if content_hash(path)? == self.file.revision {
+            Ok(())
+        } else {
+            Err(changed())
+        }
     }
 
     fn read_at(&self, read: &mut Reader<File>, row: u32, dest: &mut StringRecord) -> Result<()> {
@@ -345,15 +372,28 @@ impl Sheets {
         relative: String,
         expected: Option<&str>,
     ) -> Result<&'a mut Sheet> {
-        let revision = stamp(&path.metadata()?)?;
-        if expected.is_some_and(|value| value != revision) {
-            return Err(changed());
-        }
+        let fs_stamp = stamp(&path.metadata()?)?;
         if sheet
             .as_ref()
-            .is_none_or(|value| value.file.path != relative || value.file.revision != revision)
+            .is_none_or(|value| value.file.path != relative || value.fs_stamp != fs_stamp)
         {
-            *sheet = Some(Sheet::scan(path, relative, revision, &self.closed)?);
+            let revision = content_hash(path)?;
+            if expected.is_some_and(|value| value != revision) {
+                return Err(changed());
+            }
+            *sheet = Some(Sheet::scan(
+                path,
+                relative,
+                revision,
+                fs_stamp,
+                &self.closed,
+            )?);
+        } else if expected.is_some_and(|value| {
+            sheet
+                .as_ref()
+                .is_some_and(|loaded| loaded.file.revision != value)
+        }) {
+            return Err(changed());
         }
         sheet
             .as_mut()
@@ -419,7 +459,7 @@ impl Sheets {
                 computed,
             });
         }
-        if stamp(&path.metadata()?)? != sheet.file.revision {
+        if stamp(&path.metadata()?)? != sheet.fs_stamp {
             return Err(changed());
         }
         Ok(SheetPage { total, rows })
@@ -462,7 +502,7 @@ impl Sheets {
                 (sum, count) = (0.0, 0);
             }
         }
-        if stamp(&path.metadata()?)? != sheet.file.revision {
+        if stamp(&path.metadata()?)? != sheet.fs_stamp {
             return Err(changed());
         }
         Ok((x, y, n))
@@ -539,10 +579,10 @@ impl Sheets {
             writer.flush()?;
         }
         drop(read);
+        // Authoritative re-check immediately before the rename: the cheap stamp can miss an
+        // edit that keeps length and mtime, the content hash cannot.
+        sheet.ensure_content(&path)?;
         let meta = path.metadata()?;
-        if stamp(&meta)? != revision {
-            return Err(changed());
-        }
         temporary.as_file().set_permissions(meta.permissions())?;
         temporary.as_file().sync_all()?;
         check_active(&self.closed)?;
@@ -608,5 +648,58 @@ mod tests {
         let bytes = std::fs::read_to_string(path).expect("csv");
         assert!(bytes.starts_with("\u{feff}title;qty;price;cost\r\n"));
         assert!(bytes.contains("\"alpha; beta\";30;2;=B2*C2\r\n"));
+    }
+
+    #[test]
+    fn revision_is_a_content_hash_so_same_size_same_mtime_edits_conflict() {
+        let temp = tempfile::tempdir().expect("tmp");
+        let path = temp.path().join("t.csv");
+        std::fs::write(&path, "a,b\n1,2\n").expect("seed");
+        let sheets = Sheets::new(temp.path().into());
+        let file = sheets.open(&path).expect("open");
+        assert_eq!(
+            file.revision,
+            blake3::hash(b"a,b\n1,2\n").to_hex().to_string()
+        );
+        let before = std::fs::metadata(&path)
+            .expect("meta")
+            .modified()
+            .expect("mtime");
+        std::fs::write(&path, "a,b\n1,9\n").expect("same size edit");
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .expect("open")
+            .set_modified(before)
+            .expect("restore mtime");
+        let edit = vec![SheetEdit {
+            row: 0,
+            column: 1,
+            value: "5".into(),
+        }];
+        assert!(matches!(
+            sheets.save("t.csv", &file.revision, edit),
+            Err(StorageError::Conflict(_))
+        ));
+        assert_eq!(std::fs::read_to_string(&path).expect("kept"), "a,b\n1,9\n");
+    }
+
+    #[test]
+    fn save_rechecks_the_content_right_before_persisting() {
+        let temp = tempfile::tempdir().expect("tmp");
+        let path = temp.path().join("t.csv");
+        std::fs::write(&path, "a,b\n1,2\n").expect("seed");
+        let sheets = Sheets::new(temp.path().into());
+        let file = sheets.open(&path).expect("open");
+        let (_, relative) = sheets.path(&path).expect("path");
+        let mut current = sheets.current.lock();
+        let sheet = sheets
+            .load(&mut current, &path, relative, Some(&file.revision))
+            .expect("load");
+        std::fs::write(&path, "a,b\n1,9\n").expect("concurrent same-size write");
+        assert!(matches!(
+            sheet.ensure_content(&path),
+            Err(StorageError::Conflict(_))
+        ));
     }
 }

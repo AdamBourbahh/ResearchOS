@@ -257,7 +257,10 @@ CREATE TABLE task_checklist (
 -- INSERT ... ON CONFLICT(kind, ref_id) DO UPDATE; triggers keep search_fts in sync.
 CREATE TABLE search_docs (
   id     INTEGER PRIMARY KEY,
-  kind   TEXT NOT NULL CHECK (kind IN ('note','paper','hypothesis','run','sota','command')),
+  -- 'file' = extracted text of a non-note workspace file (txt/code/office); ref_id is the
+  -- workspace-relative path. Index::search reports these as SearchKind::Note with the ref
+  -- "file:<path>" (the UI opens "file:" refs in the file manager).
+  kind   TEXT NOT NULL CHECK (kind IN ('note','paper','hypothesis','run','sota','command','file')),
   ref_id TEXT NOT NULL,
   title  TEXT NOT NULL,
   body   TEXT NOT NULL DEFAULT '',
