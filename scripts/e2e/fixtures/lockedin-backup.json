@@ -1,0 +1,22 @@
+{
+  "version": 2, "exportedAt": "2026-11-22T10:00:00.000Z",
+  "subjects": [{"id": "cs1", "name": "Programación", "color": "#112233", "createdAt": "2026-09-01T08:00:00.000Z"}],
+  "tasks": [
+    {"id": "ct1", "subjectId": "cs1", "title": "Entrega 1", "dueDate": "2026-11-25T12:00:00.000Z", "dueTime": "18:00",
+     "status": "pending", "taskType": "practice", "priority": "high", "estimatedMinutes": 90, "component": "practice",
+     "notes": "Leer enunciado", "createdAt": "2026-11-01T09:00:00.000Z"},
+    {"id": "ct2", "subjectId": "cs1", "title": "Repaso final", "dueDate": "2026-11-26T12:00:00.000Z", "dueTime": null,
+     "status": "done", "createdAt": "2026-11-01T09:00:00.000Z"}
+  ],
+  "blocks": [{"id": "cb1", "taskId": null, "subjectId": "cs1", "type": "class", "title": null, "room": "A-12",
+     "component": "theory", "startTime": "10:00", "endTime": "12:00", "dayOfWeek": 2,
+     "startsOn": "2026-09-14T12:00:00.000Z", "endsOn": null, "createdAt": "2026-09-01T08:00:00.000Z"}],
+  "grades": [{"id": "cg1", "subjectId": "cs1", "title": "Parcial", "component": "theory", "score": 6.5, "maxScore": 10,
+     "weight": 40, "gradedAt": "2026-10-20T12:00:00.000Z", "notes": null, "createdAt": "2026-10-20T12:00:00.000Z"}],
+  "sessions": [{"id": "cp1", "taskId": "ct1", "startTime": "2026-11-20T10:00:00.000Z",
+     "endTime": "2026-11-20T10:25:00.000Z", "durationMinutes": 25, "completed": true}],
+  "checklist": [
+    {"id": "ci1", "taskId": "ct1", "linkedTaskId": null, "title": "Leer", "completed": true, "position": 0, "createdAt": "2026-11-01T09:00:00.000Z"},
+    {"id": "ci2", "taskId": "ct1", "linkedTaskId": "ct2", "title": "Repaso", "completed": false, "position": 1, "createdAt": "2026-11-01T09:00:00.000Z"}
+  ]
+}
