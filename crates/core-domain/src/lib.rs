@@ -9,6 +9,7 @@ pub mod agent_hub;
 pub mod data;
 pub mod error;
 pub mod experiment;
+pub mod files;
 pub mod hypothesis;
 pub mod ids;
 pub mod lab;
@@ -18,6 +19,7 @@ mod note_files;
 pub use note_files::{NoteFileOperation, NoteFileResult};
 pub mod literature;
 pub mod paper;
+pub mod planner;
 pub mod refs;
 pub mod search;
 pub mod sota;
@@ -56,4 +58,15 @@ pub type UnixMillis = i64;
 
 /// Version of the SQLite cache schema in `schema/schema.sql` (`PRAGMA user_version`).
 /// A mismatch on open means: drop the cache and rebuild from files.
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
+
+pub use files::{
+    DuplicateGroup, FileEntry, FileKind, FileListQuery, FileOp, FileOpResult, FilePreview, FileTo,
+    InboxCapture, InboxItem, InboxSource, TagCount,
+};
+pub use planner::{
+    BlockKind, BlockOccurrence, ChecklistItem, Component, DayMinutes, FocusSession, FocusStats,
+    Grade, GradeSummary, ImportReport, NeededGrade, NeededStatus, NotifySettings, PlannerTask,
+    QuickTask, ScheduleBlock, Subject, TaskBucket, TaskGroup, TaskKind, TaskPriority, TaskQuery,
+    TaskStatus, TaskUpsert, TodayView,
+};
