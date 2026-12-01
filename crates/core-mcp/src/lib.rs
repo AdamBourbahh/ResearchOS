@@ -4,7 +4,9 @@
 //! * [`server`]: the JSON-RPC session (`initialize`, `ping`, `tools/list`, `tools/call`).
 //! * [`permissions`]: per-workspace tool toggles stored in the app data dir.
 //! * Tool policy: read tools are on unless disabled; write tools additionally need
-//!   `agentRules.allowWriteTools = true`. `agentRules.denyPaths` globs are enforced for
+//!   `agentRules.allowWriteTools = true` AND the per-workspace approval stored in the app
+//!   data permissions file (a cloned workspace cannot grant itself write access).
+//!   `agentRules.denyPaths` globs (plus the app-data deny list) are enforced for
 //!   every tool that returns file-derived content. Policy is re-read on every request,
 //!   so toggles take effect without restarting the server.
 //!
@@ -76,7 +78,7 @@ pub fn tool_catalog() -> Vec<ToolSpec> {
 }
 
 /// Tool rows for `McpStatus`: `enabled` is the user's toggle; `effective` also accounts
-/// for `agentRules.allowWriteTools` on write tools.
+/// for `agentRules.allowWriteTools` AND the app-data write approval on write tools.
 pub fn tool_infos(
     permissions: &Permissions,
     workspace: &WorkspaceId,
@@ -91,7 +93,8 @@ pub fn tool_infos(
                 description: t.description.into(),
                 write: t.write,
                 enabled,
-                effective: enabled && (!t.write || allow_write_tools),
+                effective: enabled
+                    && (!t.write || (allow_write_tools && permissions.write_approved(workspace))),
             }
         })
         .collect()
@@ -166,6 +169,25 @@ mod tests {
             .find(|i| i.name == "append_to_note")
             .expect("t");
         assert!(write_tool.enabled && !write_tool.effective);
+        // allowWriteTools alone (workspace-controlled) is not enough: app-data approval too.
+        let unapproved = tool_infos(&p, &ws, true);
+        assert!(
+            !unapproved
+                .iter()
+                .find(|i| i.name == "append_to_note")
+                .expect("t")
+                .effective
+        );
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("p.json");
+        let p = permissions::set_write_approved(&path, &ws, true).expect("approve");
+        assert!(
+            !tool_infos(&p, &ws, false)
+                .iter()
+                .find(|i| i.name == "append_to_note")
+                .expect("t")
+                .effective
+        );
         let infos_write = tool_infos(&p, &ws, true);
         assert!(
             infos_write

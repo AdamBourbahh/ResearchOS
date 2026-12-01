@@ -21,6 +21,8 @@ pub async fn study_export(
     progress: Channel<ExportProgress>,
 ) -> Cmd<Option<ExportReceipt>> {
     let study = state.learning()?;
+    // Evaluated at export time so edits to denyPaths apply immediately; fail-closed.
+    let deny_rules = crate::agents::active_deny_rules(&state)?;
     let (label, ext, name) = match kind {
         StudyExport::Capsule => ("Reproducibility capsule", "zip", "research-capsule.zip"),
         StudyExport::Latex => ("LaTeX study sheet", "tex", "study.tex"),
@@ -39,7 +41,7 @@ pub async fn study_export(
             .into_path()
             .map_err(|error| IpcError::new(IpcErrorCode::InvalidInput, error.to_string()))?;
         study
-            .export(kind, &path, |update| {
+            .export(kind, &path, &|rel| deny_rules.denies(rel), |update| {
                 let _ = progress.send(update);
             })
             .map(Some)

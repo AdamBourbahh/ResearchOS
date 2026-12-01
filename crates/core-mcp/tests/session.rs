@@ -296,6 +296,26 @@ fn deny_paths_are_enforced() {
 }
 
 #[test]
+fn app_data_deny_paths_add_to_workspace_rules() {
+    let f = common::workspace();
+    let server = open(&f);
+    let ws = server.workspace_id().clone();
+    let mut s = Session::new(server);
+    assert!(
+        s.ok("read_note", json!({"id": "notes/beta"}))
+            .contains("Beta")
+    );
+    permissions::set_deny_paths(&f.permissions, &ws, &["notes/**".to_owned()]).expect("deny");
+    let (text, is_error) = s.call("read_note", json!({"id": "notes/beta"}));
+    assert!(is_error && text.contains("access denied"), "{text}");
+    // The workspace's own rule still applies, and clearing the workspace list cannot lift
+    // the app-level denial.
+    common::set_rules(&f.root, "denyPaths = []");
+    let (text, is_error) = s.call("read_note", json!({"id": "notes/beta"}));
+    assert!(is_error && text.contains("access denied"), "{text}");
+}
+
+#[test]
 fn disabled_tools_are_hidden_and_refused() {
     let f = common::workspace();
     let server = open(&f);
@@ -338,6 +358,17 @@ fn write_tools_need_allow_write_tools() {
         &f.root,
         "allowWriteTools = true\ndenyPaths = [\"private/**\"]",
     );
+    // The workspace file alone (a clone controls it) does not unlock write tools.
+    assert!(!s.tool_names().contains(&"append_to_note".to_owned()));
+    assert_eq!(
+        s.call_error("append_to_note", json!({"id": "notes/beta", "text": "x"})),
+        -32602
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.root.join("notes/beta.md")).expect("read"),
+        before
+    );
+    permissions::set_write_approved(&f.permissions, &ws, true).expect("approve");
     let names = s.tool_names();
     assert!(names.contains(&"append_to_note".to_owned()));
     assert!(names.contains(&"append_hypothesis".to_owned()));

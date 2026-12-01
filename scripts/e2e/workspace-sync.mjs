@@ -53,7 +53,7 @@ function pass(message) {
 }
 
 async function inApp(workspace, port, test) {
-  const child = spawn(executable, [workspace], {
+  const child = spawn(executable, ["--test-harness", workspace], {
     env: {
       ...process.env,
       RESEARCHOS_APP_DATA_DIR: join(root, "app-data", String(port)),

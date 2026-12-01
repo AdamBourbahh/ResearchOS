@@ -48,6 +48,7 @@ pub(crate) fn activate(state: &AppState, workspace: Workspace) -> Cmd<Workspace>
         commands,
         state.sink.clone(),
         Arc::clone(&state.keystore),
+        state.app_data_dir.clone(),
     )?;
     state.install_active(active);
     state.registry.lock().touch(&workspace)?;

@@ -1,9 +1,10 @@
 //! Shared application state: workspace registry, the open workspace and the event sink.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use core_domain::{CommandEntry, IndexEvent, IpcError, IpcErrorCode, SessionId, Workspace};
 use core_storage::{Index, Registry, WorkspaceWatcher};
@@ -73,9 +74,36 @@ impl std::fmt::Debug for Active {
     }
 }
 
+/// Command-line switch that unlocks the `RESEARCHOS_*` test overrides in release builds.
+pub const TEST_HARNESS_FLAG: &str = "--test-harness";
+
+/// Test overrides (provider base URLs, in-memory keystore, MCP binary, app data dir) are
+/// allowed in debug builds, or when the exe was started with `--test-harness`. A plain
+/// environment variable alone must never redirect a release build: a poisoned environment
+/// could otherwise point API calls (and keys) at an attacker's server or launch a planted
+/// MCP binary.
+fn harness_allowed(debug_build: bool, mut args: impl Iterator<Item = OsString>) -> bool {
+    debug_build || args.any(|a| a == TEST_HARNESS_FLAG)
+}
+
+pub fn test_harness() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| harness_allowed(cfg!(debug_assertions), std::env::args_os().skip(1)))
+}
+
+/// Reads a test-override variable; `None` unless [`test_harness`] is on.
+pub fn harness_env(name: &str) -> Option<OsString> {
+    test_harness().then(|| std::env::var_os(name)).flatten()
+}
+
+/// The workspace folder passed on the command line (first argument that is not a flag).
+pub fn workspace_arg(mut args: impl Iterator<Item = OsString>) -> Option<OsString> {
+    args.find(|a| !a.to_string_lossy().starts_with("--"))
+}
+
 fn env_url(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
+    harness_env(name)
+        .and_then(|s| s.into_string().ok())
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
 }
@@ -97,6 +125,7 @@ impl Active {
         commands: Vec<CommandEntry>,
         sink: EventSink,
         keystore: Arc<dyn core_agents::SecretStore>,
+        app_data_dir: PathBuf,
     ) -> Result<Self, IpcError> {
         let root = Path::new(&workspace.root).to_path_buf();
         let index = Arc::new(Index::open(&root)?);
@@ -121,6 +150,8 @@ impl Active {
             Arc::clone(&index),
             Arc::clone(&literature),
             workspace.config.agent_rules.clone(),
+            workspace.id.clone(),
+            crate::agents::mcp_permissions_path(&app_data_dir),
         ));
         let agents = Arc::new(
             core_agents::AgentHub::open(
@@ -246,7 +277,7 @@ fn initial_scan<T, E>(scan: impl FnOnce() -> Result<T, E>, ready: impl FnOnce())
 }
 
 fn default_keystore() -> Arc<dyn core_agents::SecretStore> {
-    if cfg!(test) || std::env::var_os("RESEARCHOS_IN_MEMORY_KEYSTORE").is_some() {
+    if cfg!(test) || harness_env("RESEARCHOS_IN_MEMORY_KEYSTORE").is_some() {
         Arc::new(core_agents::WithEnvFallback::new(
             core_agents::InMemoryStore::new(),
         ))
@@ -370,6 +401,41 @@ impl AppState {
 mod tests {
     use super::*;
 
+    fn args(a: &[&str]) -> impl Iterator<Item = OsString> {
+        a.iter().map(OsString::from).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn test_overrides_need_debug_build_or_harness_flag() {
+        assert!(!harness_allowed(false, args(&[])));
+        assert!(!harness_allowed(false, args(&["C:/ws"])));
+        assert!(!harness_allowed(false, args(&["--test"])));
+        assert!(harness_allowed(false, args(&["--test-harness"])));
+        assert!(harness_allowed(false, args(&["C:/ws", "--test-harness"])));
+        assert!(harness_allowed(true, args(&[])));
+    }
+
+    #[test]
+    fn workspace_argument_skips_flags() {
+        assert_eq!(workspace_arg(args(&[])), None);
+        assert_eq!(workspace_arg(args(&["--test-harness"])), None);
+        assert_eq!(
+            workspace_arg(args(&["--test-harness", "C:/ws"])),
+            Some(OsString::from("C:/ws"))
+        );
+        assert_eq!(
+            workspace_arg(args(&["C:/ws", "--test-harness"])),
+            Some(OsString::from("C:/ws"))
+        );
+    }
+
+    #[test]
+    fn harness_env_reads_variables_in_debug_builds() {
+        // Tests run as a debug build, where overrides are allowed.
+        assert!(test_harness());
+        assert_eq!(harness_env("RESEARCHOS_SURELY_UNSET_VARIABLE"), None);
+    }
+
     #[test]
     fn failed_initial_scan_still_makes_literature_ready() {
         let dir = tempfile::tempdir().expect("temp");
@@ -399,6 +465,7 @@ mod tests {
             Vec::new(),
             state.sink.clone(),
             Arc::clone(&state.keystore),
+            state.app_data_dir.clone(),
         )
         .expect("active with old registration snapshot");
         state.register_commands(vec![CommandEntry {

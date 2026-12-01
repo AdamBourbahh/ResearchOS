@@ -110,8 +110,10 @@ impl Server {
             .map_err(|e| internal(e.into()))?;
         let config: WorkspaceConfig =
             toml::from_str(&text).map_err(|e| internal(McpError::Config(e.to_string())))?;
-        let deny = DenyRules::new(&config.agent_rules.deny_paths).map_err(internal)?;
         let permissions = permissions::load(&self.permissions_path).map_err(internal)?;
+        let deny = permissions
+            .deny_rules(&self.workspace, &config.agent_rules.deny_paths)
+            .map_err(internal)?;
         Ok(Policy {
             rules: config.agent_rules,
             deny,
@@ -121,7 +123,9 @@ impl Server {
 
     fn offered(&self, policy: &Policy, t: &ToolSpec) -> bool {
         policy.permissions.is_enabled(&self.workspace, t.name)
-            && (!t.write || policy.rules.allow_write_tools)
+            && (!t.write
+                || (policy.rules.allow_write_tools
+                    && policy.permissions.write_approved(&self.workspace)))
     }
 
     /// Handle one message; `None` for notifications and client responses.

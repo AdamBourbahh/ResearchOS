@@ -13,7 +13,7 @@ $Exe = (Resolve-Path $Exe).Path
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("ros-perf-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force $tmp | Out-Null
 $isolated = @{ RESEARCHOS_APP_DATA_DIR = Join-Path $tmp "app-data" }
-$argList = @(); if ($Workspace) { $argList = @("`"$((Resolve-Path $Workspace).Path)`"") }
+$argList = @("--test-harness"); if ($Workspace) { $argList += "`"$((Resolve-Path $Workspace).Path)`"" }
 
 function Get-Tree([int]$rootPid) {
   $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId

@@ -28,7 +28,7 @@ $isolated = @{
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
 }
 foreach ($stage in @("first", "reopen")) {
-  $app = Start-Process (Join-Path $repo "target/release/researchos.exe") -ArgumentList ('"' + $ws + '"') -Environment $isolated -WindowStyle Hidden -PassThru
+  $app = Start-Process (Join-Path $repo "target/release/researchos.exe") -ArgumentList @('--test-harness', ('"' + $ws + '"')) -Environment $isolated -WindowStyle Hidden -PassThru
   try {
     node "$PSScriptRoot/phase6.mjs" $ws $tmp $stage
     if ($LASTEXITCODE -ne 0) { throw "Study E2E failed ($stage). Artifacts: $tmp" }
