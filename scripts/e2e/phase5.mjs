@@ -328,7 +328,7 @@ async function runMcpStdioSmoke() {
     check("mcp initialize returns serverInfo", !!init.result?.serverInfo?.name);
 
     const tools = await rpc(2, "tools/list", {});
-    check("mcp tools/list exposes 11 allowed read tools", tools.result?.tools?.length === 11
+    check("mcp tools/list exposes 12 allowed read tools", tools.result?.tools?.length === 12
       && tools.result.tools.every((tool) => tool.annotations?.readOnlyHint === true));
 
     const search = await rpc(3, "tools/call", {

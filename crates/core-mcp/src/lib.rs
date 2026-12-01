@@ -145,8 +145,10 @@ mod tests {
                 "diff_runs",
                 "list_hypotheses",
                 "get_highlight",
+                "list_tasks",
                 "append_hypothesis",
-                "append_to_note"
+                "append_to_note",
+                "add_task"
             ]
         );
         let writes: Vec<_> = tool_catalog()
@@ -154,12 +156,12 @@ mod tests {
             .filter(|t| t.write)
             .map(|t| t.name)
             .collect();
-        assert_eq!(writes, ["append_hypothesis", "append_to_note"]);
+        assert_eq!(writes, ["append_hypothesis", "append_to_note", "add_task"]);
         let ws: WorkspaceId = "ws-1".parse().expect("id");
         let mut p = Permissions::default();
         p.set(&ws, "read_note", false);
         let infos = tool_infos(&p, &ws, false);
-        assert_eq!(infos.len(), 13);
+        assert_eq!(infos.len(), 15);
         let read_note = infos.iter().find(|i| i.name == "read_note").expect("t");
         assert!(!read_note.enabled && !read_note.effective);
         let search = infos.iter().find(|i| i.name == "search_notes").expect("t");

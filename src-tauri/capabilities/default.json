@@ -113,7 +113,9 @@
     "allow-files-tags",
     "allow-files-tags-set",
     "allow-inbox-capture",
+    "allow-inbox-discard",
     "allow-inbox-file-to",
-    "allow-inbox-list"
+    "allow-inbox-list",
+    "allow-notify-test"
   ]
 }

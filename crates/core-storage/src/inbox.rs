@@ -376,6 +376,37 @@ impl Inbox {
         file_tags::forget(&self.root, item)?;
         entry_at(&target, &dest_rel)
     }
+
+    /// Send Inbox items to the OS trash. Every name is checked before anything is trashed, so
+    /// a bad batch leaves the Inbox untouched.
+    pub fn discard(&self, items: &[String]) -> Result<()> {
+        let mut targets = Vec::with_capacity(items.len());
+        for item in items {
+            if !valid_segment(item) || item.starts_with('.') {
+                return Err(invalid(format!("{item:?} is not an Inbox item")));
+            }
+            let path = self.root.join(item);
+            let meta = fs::symlink_metadata(&path).map_err(|error| {
+                if error.kind() == io::ErrorKind::NotFound {
+                    StorageError::NotFound(format!("Inbox item {item:?}"))
+                } else {
+                    error.into()
+                }
+            })?;
+            if !(meta.is_file() || meta.is_dir() || is_link(&meta)) {
+                return Err(invalid(format!("{item:?} is not an Inbox item")));
+            }
+            targets.push(path);
+        }
+        if targets.is_empty() {
+            return Ok(());
+        }
+        trash::delete_all(&targets).map_err(|error| io::Error::other(error.to_string()))?;
+        for item in items {
+            file_tags::forget(&self.root, item)?;
+        }
+        Ok(())
+    }
 }
 
 /// Total size of the files below `dir`; links count as an error.
@@ -654,6 +685,37 @@ mod tests {
             inbox.capture_files(&paths, 1200).expect("at the limit"),
             ["big"]
         );
+    }
+
+    #[test]
+    fn discard_trashes_items_and_forgets_their_tags() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let inbox = Inbox::open_or_create(&dir.path().join("inbox")).expect("inbox");
+        let src = dir.path().join("scan.pdf");
+        fs::write(&src, b"%PDF-1.4").expect("src");
+        let created = inbox
+            .capture(InboxCapture::Files {
+                paths: vec![src.to_string_lossy().into_owned()],
+            })
+            .expect("capture");
+        let name = created[0].path.clone();
+        file_tags::set(inbox.root(), &name, &tag_list(&["todo"])).expect("tag");
+        for bad in ["", "..", "../x", ".researchos", "a/b", "missing.pdf"] {
+            assert!(inbox.discard(&[bad.to_owned()]).is_err(), "{bad}");
+        }
+        assert!(
+            inbox.root().join(&name).is_file(),
+            "failed batch trashes nothing"
+        );
+        inbox.discard(std::slice::from_ref(&name)).expect("discard");
+        assert!(!inbox.root().join(&name).exists());
+        assert!(inbox.list().expect("list").is_empty());
+        assert!(
+            !file_tags::load(inbox.root())
+                .expect("tags")
+                .contains_key(&name)
+        );
+        assert!(src.is_file(), "the captured original is untouched");
     }
 
     #[test]

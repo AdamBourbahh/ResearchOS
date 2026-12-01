@@ -112,7 +112,7 @@ fn open(f: &common::Fixture) -> Arc<Server> {
     Arc::new(Server::open(&f.root, &f.permissions).expect("open"))
 }
 
-const READ_TOOLS: [&str; 11] = [
+const READ_TOOLS: [&str; 12] = [
     "search_notes",
     "read_note",
     "backlinks",
@@ -124,6 +124,7 @@ const READ_TOOLS: [&str; 11] = [
     "diff_runs",
     "list_hypotheses",
     "get_highlight",
+    "list_tasks",
 ];
 
 #[test]
@@ -410,6 +411,92 @@ fn write_tools_need_allow_write_tools() {
         s.call_error("append_to_note", json!({"id": "notes/beta", "text": "x"})),
         -32602
     );
+}
+
+#[test]
+fn planner_tools_list_and_add_tasks() {
+    let f = common::workspace();
+    let server = open(&f);
+    let ws = server.workspace_id().clone();
+    let essay = core_storage::planner::quick_add(
+        &f.root,
+        &ws,
+        "Essay draft 2025-03-07 18:00",
+        "2025-03-03",
+    )
+    .expect("essay");
+    let secret = core_storage::planner::quick_add(&f.root, &ws, "Secret plan", "2025-03-03")
+        .expect("secret");
+    core_storage::planner::set_task_status(
+        &f.root,
+        &ws,
+        &secret.id,
+        core_domain::planner::TaskStatus::Done,
+        None,
+    )
+    .expect("done");
+    let mut s = Session::new(server);
+
+    let open_tasks = s.ok("list_tasks", json!({}));
+    assert!(open_tasks.contains("Essay draft"), "{open_tasks}");
+    assert!(open_tasks.contains("due 2025-03-07 18:00"), "{open_tasks}");
+    assert!(open_tasks.contains(essay.id.as_str()), "{open_tasks}");
+    assert!(!open_tasks.contains("Secret plan"), "{open_tasks}");
+    let all = s.ok("list_tasks", json!({"status": "all"}));
+    assert!(all.contains("Secret plan [done]"), "{all}");
+    let found = s.ok("list_tasks", json!({"status": "all", "query": "essay"}));
+    assert!(
+        found.contains("Essay draft") && !found.contains("Secret"),
+        "{found}"
+    );
+    assert_eq!(
+        s.call_error("list_tasks", json!({"status": "bogus"})),
+        -32602
+    );
+
+    common::set_rules(&f.root, &format!("denyPaths = [\"{}.md\"]", secret.id));
+    let all = s.ok("list_tasks", json!({"status": "all"}));
+    assert!(!all.contains("Secret plan"), "{all}");
+
+    assert_eq!(
+        s.call_error("add_task", json!({"text": "Read paper"})),
+        -32602
+    );
+    common::set_rules(&f.root, "allowWriteTools = true");
+    assert_eq!(
+        s.call_error("add_task", json!({"text": "Read paper"})),
+        -32602
+    );
+    permissions::set_write_approved(&f.permissions, &ws, true).expect("approve");
+    assert!(s.tool_names().contains(&"add_task".to_owned()));
+    let added = s.ok(
+        "add_task",
+        json!({"text": "Practice 2 2025-03-14 09:30", "today": "2025-03-03"}),
+    );
+    assert!(added.starts_with("Created task"), "{added}");
+    let tasks = core_storage::planner::list_tasks(&f.root, &ws).expect("tasks");
+    let practice = tasks
+        .iter()
+        .find(|t| t.title.contains("Practice"))
+        .expect("created on disk");
+    assert_eq!(practice.due.as_deref(), Some("2025-03-14"));
+    assert_eq!(practice.due_time.as_deref(), Some("09:30"));
+    assert!(
+        s.ok("search_notes", json!({"query": "Practice"}))
+            .contains("Practice 2")
+    );
+    assert_eq!(s.call_error("add_task", json!({"text": "  "})), -32602);
+    assert_eq!(
+        s.call_error("add_task", json!({"text": "x", "today": "03/03/2025"})),
+        -32602
+    );
+
+    common::set_rules(
+        &f.root,
+        "allowWriteTools = true\ndenyPaths = [\"planner/**\"]",
+    );
+    let (denied, is_error) = s.call("add_task", json!({"text": "Blocked"}));
+    assert!(is_error && denied.contains("access denied"), "{denied}");
 }
 
 #[test]

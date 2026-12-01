@@ -16,6 +16,8 @@ core-domain = { path = "../core-domain" }
 core-parse = { path = "../core-parse", features = ["pdf"] }
 core-storage = { path = "../core-storage", features = ["pdf"] }
 core-lab = { path = "../core-lab" }
+core-planner = { path = "../core-planner" }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 globset = "0.4"
 serde.workspace = true
 serde_json.workspace = true

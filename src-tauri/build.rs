@@ -110,8 +110,10 @@ fn main() {
             "files_tags",
             "files_tags_set",
             "inbox_capture",
+            "inbox_discard",
             "inbox_file_to",
             "inbox_list",
+            "notify_test",
         ]));
     if let Err(e) = tauri_build::try_build(attrs) {
         panic!("tauri build failed: {e:#}");

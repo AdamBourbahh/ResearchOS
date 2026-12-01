@@ -6,9 +6,10 @@ use std::io::Write as _;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+use core_domain::planner::{PlannerTask, TaskStatus};
 use core_domain::{
     BandMode, CellValue, CiteKey, DomainError, ExperimentRun, Hypothesis, HypothesisStatus, NoteId,
-    NoteWrite, RunId, RunQuery, SearchKind, SearchQuery, SeriesRequest,
+    NoteWrite, RunId, RunQuery, SearchKind, SearchQuery, SeriesRequest, WorkspaceId,
 };
 use core_lab::{Lab, LabError};
 use core_storage::literature::Literature;
@@ -20,7 +21,7 @@ use serde_json::{Value, json};
 use crate::deny::DenyRules;
 use crate::{OUTPUT_CAP, ToolSpec};
 
-pub(crate) const CATALOG: [ToolSpec; 13] = [
+pub(crate) const CATALOG: [ToolSpec; 15] = [
     ToolSpec {
         name: "search_notes",
         description: "Full-text search over the workspace's Markdown notes. Returns titles, note ids and snippets.",
@@ -77,6 +78,11 @@ pub(crate) const CATALOG: [ToolSpec; 13] = [
         write: false,
     },
     ToolSpec {
+        name: "list_tasks",
+        description: "Planner tasks (planner/tasks/*.md) with status, kind, priority, due date, subject and checklist progress; open ones by default, optionally filtered by text.",
+        write: false,
+    },
+    ToolSpec {
         name: "append_hypothesis",
         description: "Create a new hypothesis (hypotheses/H-xx.md) with a statement and optional theoretical basis and success criteria.",
         write: true,
@@ -86,12 +92,18 @@ pub(crate) const CATALOG: [ToolSpec; 13] = [
         description: "Append Markdown text to the end of an existing note (append-only; fails if the note changed concurrently).",
         write: true,
     },
+    ToolSpec {
+        name: "add_task",
+        description: "Create a planner task from quick-add text, e.g. \"Practice 2 fri 18:00 #math\" (date words, dd/mm or yyyy-mm-dd, HH:MM, #subject; English or Spanish).",
+        write: true,
+    },
 ];
 
 const MAX_PDF_PAGES: u32 = 20;
 const PDF_TEXT_CAP: usize = 100 * 1024;
 const MAX_APPEND_BYTES: usize = 64 * 1024;
 const MAX_LIST: u32 = 2000;
+const MAX_TASK_TEXT: usize = 512;
 
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({
@@ -166,6 +178,20 @@ pub(crate) fn input_schema(name: &str) -> Value {
             }),
             &["id", "text"],
         ),
+        "list_tasks" => object(
+            json!({
+                "status": {"type": "string", "enum": ["open", "done", "discarded", "all"], "default": "open"},
+                "query": {"type": "string", "maxLength": 512}
+            }),
+            &[],
+        ),
+        "add_task" => object(
+            json!({
+                "text": {"type": "string", "minLength": 1, "maxLength": MAX_TASK_TEXT},
+                "today": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+            }),
+            &["text"],
+        ),
         _ => object(json!({}), &[]),
     }
 }
@@ -200,6 +226,7 @@ impl From<DomainError> for ToolError {
 pub(crate) struct Ctx<'a> {
     /// Canonical workspace root.
     pub root: &'a Path,
+    pub workspace: &'a WorkspaceId,
     pub index: &'a Index,
     pub lab: &'a Lab,
     pub lit: &'a Literature,
@@ -281,6 +308,8 @@ pub(crate) fn call(ctx: &Ctx, name: &str, args: Value) -> Result<String, ToolErr
         "get_highlight" => get_highlight(ctx, parse(args)?),
         "append_hypothesis" => append_hypothesis(ctx, parse(args)?),
         "append_to_note" => append_to_note(ctx, parse(args)?),
+        "list_tasks" => list_tasks(ctx, parse(args)?),
+        "add_task" => add_task(ctx, parse(args)?),
         other => Err(ToolError::InvalidParams(format!("unknown tool {other:?}"))),
     }?;
     Ok(cap(text))
@@ -875,6 +904,109 @@ fn append_to_note(ctx: &Ctx, a: AppendNoteArgs) -> Result<String, ToolError> {
         saved.id,
         note.path
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListTasksArgs {
+    status: Option<String>,
+    query: Option<String>,
+}
+
+fn task_line(t: &PlannerTask) -> String {
+    let mut line = format!(
+        "- {} [{}] {}, {}",
+        t.title,
+        enum_str(&t.status),
+        enum_str(&t.kind),
+        enum_str(&t.priority)
+    );
+    if let Some(due) = &t.due {
+        let _ = write!(line, " due {due}");
+        if let Some(time) = &t.due_time {
+            let _ = write!(line, " {time}");
+        }
+    }
+    if let Some(subject) = &t.subject {
+        let _ = write!(line, "; subject: {subject}");
+    }
+    if !t.checklist.is_empty() {
+        let done = t.checklist.iter().filter(|c| c.done).count();
+        let _ = write!(line, "; checklist {done}/{}", t.checklist.len());
+    }
+    let _ = write!(line, " [{}]", t.id);
+    line
+}
+
+fn list_tasks(ctx: &Ctx, a: ListTasksArgs) -> Result<String, ToolError> {
+    let status = match a.status.as_deref().unwrap_or("open") {
+        "all" => None,
+        s => Some(serde_json::from_value::<TaskStatus>(json!(s)).map_err(|_| {
+            ToolError::InvalidParams(format!("status {s:?}: use open, done, discarded or all"))
+        })?),
+    };
+    let query = a.query.unwrap_or_default().trim().to_lowercase();
+    let tasks = core_storage::planner::list_tasks(ctx.root, ctx.workspace)?;
+    let mut out = String::new();
+    let mut shown = 0_u32;
+    for t in tasks
+        .iter()
+        .filter(|t| status.is_none_or(|s| s == t.status))
+        .filter(|t| !ctx.deny.denies(&note_path(&t.id)))
+        .filter(|t| {
+            query.is_empty()
+                || t.title.to_lowercase().contains(&query)
+                || t.subject
+                    .as_deref()
+                    .is_some_and(|s| s.to_lowercase().contains(&query))
+                || t.excerpt.to_lowercase().contains(&query)
+        })
+    {
+        out.push_str(&task_line(t));
+        out.push('\n');
+        shown += 1;
+        if shown == MAX_LIST {
+            break;
+        }
+    }
+    if shown == 0 {
+        out.push_str("No tasks.");
+    }
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddTaskArgs {
+    text: String,
+    today: Option<String>,
+}
+
+fn add_task(ctx: &Ctx, a: AddTaskArgs) -> Result<String, ToolError> {
+    if a.text.trim().is_empty() || a.text.len() > MAX_TASK_TEXT {
+        return Err(ToolError::InvalidParams("text needs 1..512 bytes".into()));
+    }
+    let today = match a.today {
+        Some(d) if core_planner::date::is_valid_date(&d) => d,
+        Some(d) => {
+            return Err(ToolError::InvalidParams(format!(
+                "today {d:?}: use YYYY-MM-DD"
+            )));
+        }
+        None => {
+            let offset_min = chrono::Local::now().offset().local_minus_utc() / 60;
+            core_planner::date::local_date_of(core_storage::now_ms(), offset_min)
+        }
+    };
+    if ctx.deny.denies("planner/tasks") || ctx.deny.denies("planner/tasks/task.md") {
+        return Err(ToolError::Failed(
+            "access denied: planner/tasks/ matches agentRules.denyPaths".into(),
+        ));
+    }
+    let task = core_storage::planner::quick_add(ctx.root, ctx.workspace, &a.text, &today)?;
+    let rel = note_path(&task.id);
+    ctx.index.apply_changes(&[ctx.root.join(&rel)])?;
+    Ok(format!("Created task {rel}:\n{}", task_line(&task)))
 }
 
 #[cfg(test)]

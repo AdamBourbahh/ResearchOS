@@ -1044,9 +1044,11 @@ dependencies = [
 name = "core-mcp"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "core-domain",
  "core-lab",
  "core-parse",
+ "core-planner",
  "core-storage",
  "globset",
  "serde",

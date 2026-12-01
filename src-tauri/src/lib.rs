@@ -160,6 +160,7 @@ pub fn run() {
             agents::mcp_write_approve,
             planner::notify_settings_get,
             planner::notify_settings_set,
+            planner::notify_test,
             planner::planner_block_delete,
             planner::planner_block_upsert,
             planner::planner_focus_log,
@@ -188,6 +189,7 @@ pub fn run() {
             files::files_tags,
             files::files_tags_set,
             files::inbox_capture,
+            files::inbox_discard,
             files::inbox_file_to,
             files::inbox_list,
         ])

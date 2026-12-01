@@ -257,6 +257,7 @@ impl Server {
         };
         let ctx = Ctx {
             root: &self.root,
+            workspace: &self.workspace,
             index: &self.index,
             lab: &self.lab,
             lit: &self.literature,

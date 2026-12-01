@@ -393,6 +393,17 @@ pub async fn notify_settings_set(
     .await
 }
 
+/// Show one notification now so the user can check that the OS lets ResearchOS notify.
+#[tauri::command]
+pub async fn notify_test(app: AppHandle) -> Cmd<()> {
+    app.notification()
+        .builder()
+        .title("ResearchOS")
+        .body("Notifications are working.")
+        .show()
+        .map_err(|e| IpcError::new(IpcErrorCode::Internal, e.to_string()))
+}
+
 /// Background reminder loop: once a minute, computes due reminders across all workspaces and
 /// shows each once (keys persisted in app data so restarts don't repeat them).
 pub fn start_reminders(app: AppHandle) {

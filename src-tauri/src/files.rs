@@ -254,6 +254,15 @@ pub async fn inbox_capture(
 }
 
 #[tauri::command]
+pub async fn inbox_discard(app: AppHandle, state: AppStateRef<'_>, items: Vec<String>) -> Cmd<()> {
+    if items.is_empty() || items.len() > 500 {
+        return Err(bad("discard between 1 and 500 items"));
+    }
+    let inbox = inbox(&app, &state)?;
+    blocking(move || Ok(inbox.discard(&items)?)).await
+}
+
+#[tauri::command]
 pub async fn inbox_file_to(
     app: AppHandle,
     state: AppStateRef<'_>,
