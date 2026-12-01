@@ -394,17 +394,17 @@ try {
   // Stage 1: Full Agent Hub, key entry, context chips + denyPaths, streaming turn, rename, ledger, MCP, CLI PTY.
   await withApp({}, async (cdp) => {
     check(
-      "workspace opened with TopBar workbench buttons",
+      "workspace opened with rail workbench buttons",
       await cdp.until(() =>
-        [...document.querySelectorAll('nav[aria-label="Workbenches"] button')].some((b) =>
+        [...document.querySelectorAll('nav[aria-label="Primary"] button[data-nav]')].some((b) =>
           b.textContent.includes("Agents"),
         ),
       ),
     );
 
-    // Open Agent Hub from the new TopBar navigation button.
+    // Open Agent Hub from the navigation rail.
     await cdp.js(() => {
-      [...document.querySelectorAll('nav[aria-label="Workbenches"] button')]
+      [...document.querySelectorAll('nav[aria-label="Primary"] button[data-nav]')]
         .find((b) => b.textContent.includes("Agents"))
         .click();
     });
@@ -603,8 +603,8 @@ try {
 
     // CLI pane: open Echo Probe -> TrustCard -> Trust & run -> real ConPTY output -> Exited with code 0.
     await cdp.js(() => {
-      [...document.querySelectorAll('nav[aria-label="Workbenches"] button')]
-        .find((b) => b.textContent.includes("CLI"))
+      [...document.querySelectorAll('nav[aria-label="Primary"] button[data-nav]')]
+        .find((b) => b.textContent.includes("Terminal"))
         .click();
     });
     check(
@@ -650,12 +650,12 @@ try {
   // Stage 2: Reopen app to verify persistence of renamed session, transcript, cost ledger, and CLI trust.
   await withApp({ RESEARCHOS_ANTHROPIC_API_KEY: "sk-ant-env-fallback" }, async (cdp) => {
     await cdp.until(() =>
-      [...document.querySelectorAll('nav[aria-label="Workbenches"] button')].some((b) =>
+      [...document.querySelectorAll('nav[aria-label="Primary"] button[data-nav]')].some((b) =>
         b.textContent.includes("Agents"),
       ),
     );
     await cdp.js(() => {
-      [...document.querySelectorAll('nav[aria-label="Workbenches"] button')]
+      [...document.querySelectorAll('nav[aria-label="Primary"] button[data-nav]')]
         .find((b) => b.textContent.includes("Agents"))
         .click();
     });

@@ -124,7 +124,9 @@ function WeekGrid({ weekStart, occurrences, subjects, startHour, endHour, onCrea
   const begin = (e: PointerEvent<HTMLElement>, occ: BlockOccurrence, mode: Drag["mode"]) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    // Capture on the stable column container: a block is re-mounted under another day column
+    // as soon as the drag crosses a day boundary, which would drop a capture held by the block.
+    cols.current?.setPointerCapture?.(e.pointerId);
     const base = slotOf(occ.block);
     setBoth({ key: keyOf(occ), mode, x: e.clientX, y: e.clientY, base, slot: base, moved: false });
   };
@@ -140,11 +142,13 @@ function WeekGrid({ weekStart, occurrences, subjects, startHour, endHour, onCrea
     const slot = d.mode === "move" ? moveSlot(d.base, dMin, Math.round(dx / colW)) : resizeSlot(d.base, d.mode, dMin);
     setBoth({ ...d, slot, moved: true });
   };
-  const end = (e: PointerEvent<HTMLElement>, occ: BlockOccurrence) => {
+  const end = (e: PointerEvent<HTMLElement>) => {
     const d = dragRef.current;
     setBoth(null);
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    cols.current?.releasePointerCapture?.(e.pointerId);
     if (!d) return;
+    const occ = occurrences.find((o) => keyOf(o) === d.key);
+    if (!occ) return;
     if (!d.moved) return onOpen(occ);
     const changed = d.slot.day !== d.base.day || d.slot.start !== d.base.start || d.slot.end !== d.base.end;
     if (changed) void useSchedule.getState().edit(occ.workspace, applySlot(occ.block, d.slot));
@@ -184,7 +188,7 @@ function WeekGrid({ weekStart, occurrences, subjects, startHour, endHour, onCrea
               <span key={h} className={`${mono} absolute right-1.5 -translate-y-1/2 text-2xs text-faint`} style={{ top: minToPx(h * 60, originMin, PX_PER_MIN) }}>{h > startHour ? `${String(h).padStart(2, "0")}:00` : ""}</span>
             ))}
           </div>
-          <div ref={cols} className="relative col-span-7 grid grid-cols-7">
+          <div ref={cols} className="relative col-span-7 grid grid-cols-7" onPointerMove={move} onPointerUp={end} onPointerCancel={() => setBoth(null)}>
             {hours.map((h) => (
               <div key={h} aria-hidden="true" className="pointer-events-none absolute inset-x-0 border-t border-line/70" style={{ top: minToPx(h * 60, originMin, PX_PER_MIN) }} />
             ))}
@@ -203,7 +207,7 @@ function WeekGrid({ weekStart, occurrences, subjects, startHour, endHour, onCrea
                   return (
                     <div key={k + occ.date} data-block={occ.block.id} role="button" tabIndex={0}
                       aria-label={`${titleOf(occ.block)}, ${fromMinutes(start)} to ${fromMinutes(endMin)}. Enter to edit, Alt+arrows to move`}
-                      onPointerDown={(e) => begin(e, occ, "move")} onPointerMove={move} onPointerUp={(e) => end(e, occ)} onKeyDown={(e) => onKey(e, occ)}
+                      onPointerDown={(e) => begin(e, occ, "move")} onKeyDown={(e) => onKey(e, occ)}
                       className={`absolute z-10 touch-none overflow-hidden rounded-[3px] border border-l-[3px] px-1.5 py-0.5 text-xs leading-tight ${active ? "cursor-grabbing shadow-lg" : "cursor-grab"}`}
                       style={{
                         top: minToPx(start, originMin, PX_PER_MIN), height: Math.max(14, (endMin - start) * PX_PER_MIN - 1),

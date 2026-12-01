@@ -81,6 +81,30 @@ describe("schedule pane", () => {
     await waitFor(() => expect(ipc.plannerBlockUpsert).toHaveBeenCalledWith("w1", expect.objectContaining({ id: "", title: "Seminar", day: 4, start: "09:00", end: "10:00" })));
   });
 
+  it("drags a block across day columns even when move/up land on the grid instead of the block", async () => {
+    render(<SchedulePane />);
+    const calc = await screen.findByRole("button", { name: /^Calculus/ });
+    const cols = document.querySelector<HTMLElement>('[data-day="2"]')!.parentElement!;
+    cols.getBoundingClientRect = () => ({ top: 0, left: 0, right: 700, bottom: 800, width: 700, height: 800, x: 0, y: 0, toJSON: () => ({}) });
+    // The block is re-mounted in the new day column mid-drag, so later pointer events no longer
+    // target it; the grid container must still finish the drag.
+    fireEvent.pointerDown(calc, { button: 0, pointerId: 1, clientX: 150, clientY: 100 });
+    fireEvent.pointerMove(cols, { pointerId: 1, clientX: 250, clientY: 100 + 60 * PX_PER_MIN });
+    fireEvent.pointerMove(cols, { pointerId: 1, clientX: 350, clientY: 100 + 60 * PX_PER_MIN });
+    fireEvent.pointerUp(cols, { pointerId: 1, clientX: 350, clientY: 100 + 60 * PX_PER_MIN });
+    await waitFor(() => expect(ipc.plannerBlockUpsert).toHaveBeenCalledTimes(1));
+    expect(ipc.plannerBlockUpsert).toHaveBeenCalledWith("w1", expect.objectContaining({ id: "b1", day: 4, start: "11:00", end: "12:00" }));
+  });
+
+  it("opens the editor on a plain click without moving", async () => {
+    render(<SchedulePane />);
+    const calc = await screen.findByRole("button", { name: /^Calculus/ });
+    fireEvent.pointerDown(calc, { button: 0, pointerId: 1, clientX: 150, clientY: 100 });
+    fireEvent.pointerUp(calc, { pointerId: 1, clientX: 150, clientY: 100 });
+    expect(await screen.findByRole("dialog", { name: "Edit block" })).toBeInTheDocument();
+    expect(ipc.plannerBlockUpsert).not.toHaveBeenCalled();
+  });
+
   it("rejects an end time before the start in the dialog", async () => {
     render(<SchedulePane />);
     fireEvent.click(await screen.findByRole("button", { name: "New block" }));
