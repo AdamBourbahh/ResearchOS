@@ -1054,12 +1054,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-planner"
+version = "0.1.0"
+dependencies = [
+ "core-domain",
+ "serde_json",
+ "thiserror 2.0.21",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "core-storage"
 version = "0.1.0"
 dependencies = [
  "blake3",
  "core-domain",
  "core-parse",
+ "core-planner",
  "csv",
  "lopdf",
  "notify",
@@ -1070,6 +1081,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "tempfile",
  "thiserror 2.0.21",
  "toml 1.2.3+spec-1.1.0",

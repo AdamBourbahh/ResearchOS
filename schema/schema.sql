@@ -219,6 +219,38 @@ CREATE TABLE usage_ledger (
 );
 CREATE INDEX usage_ledger_at ON usage_ledger(at_ms);
 
+-- Planner ---------------------------------------------------------------------------------
+
+-- Tasks are notes (planner/tasks/<slug>.md, frontmatter `type: task`); this table caches their
+-- frontmatter for fast cross-workspace lists. Filled by the note indexer, rebuilt with it.
+-- Subjects, schedule, grades and focus sessions live only in planner/*.yaml and
+-- .researchos/focus.jsonl (small files read directly).
+CREATE TABLE tasks (
+  note_id      TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+  title        TEXT NOT NULL,
+  status       TEXT NOT NULL CHECK (status IN ('open','done','discarded')),
+  kind         TEXT NOT NULL CHECK (kind IN ('task','exam','practice')),
+  priority     TEXT NOT NULL CHECK (priority IN ('low','normal','high','urgent')),
+  due          TEXT,                        -- YYYY-MM-DD
+  due_time     TEXT,                        -- HH:MM
+  estimate_min INTEGER,
+  subject      TEXT,
+  component    TEXT CHECK (component IS NULL OR component IN ('theory','practice')),
+  excerpt      TEXT NOT NULL DEFAULT '',
+  mtime_ms     INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX tasks_status_due ON tasks(status, due);
+
+-- `- [ ] text` lines of a task body, in order; link = resolved note id of a `[[wikilink]]`.
+CREATE TABLE task_checklist (
+  note_id TEXT NOT NULL REFERENCES tasks(note_id) ON DELETE CASCADE,
+  pos     INTEGER NOT NULL,
+  text    TEXT NOT NULL,
+  done    INTEGER NOT NULL CHECK (done IN (0,1)),
+  link    TEXT,
+  PRIMARY KEY (note_id, pos)
+) WITHOUT ROWID;
+
 -- Full-text search ------------------------------------------------------------------------
 
 -- One row per searchable entity. The indexer upserts here with

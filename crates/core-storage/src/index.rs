@@ -735,6 +735,7 @@ fn write_note(tx: &Connection, n: &NoteRow) -> Result<()> {
     .execute(params![n.id, n.rel, n.title, n.mtime_ms])?;
     crate::study::write_cards(tx, n)?;
     crate::note_views::write_properties(tx, n)?;
+    crate::planner::write_task(tx, n)?;
 
     tx.prepare_cached("DELETE FROM links WHERE src = ?1")?
         .execute(params![n.rel])?;

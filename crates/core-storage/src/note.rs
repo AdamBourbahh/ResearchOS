@@ -37,6 +37,8 @@ pub(crate) struct NoteRow {
     pub properties: Vec<(String, String, Option<String>)>,
     pub links: Vec<LinkRow>,
     pub cards: Vec<core_parse::StudyDirective>,
+    /// Planner view when the file is a task (`planner/tasks/*.md`, frontmatter `type: task`).
+    pub task: Option<Box<crate::planner::TaskRow>>,
     /// Plain text for full-text search.
     pub body: String,
     pub mtime_ms: i64,
@@ -149,7 +151,11 @@ pub(crate) fn parse_row(
             .collect();
         (links, parsed.plain_text, parsed.tags)
     };
+    let task = (!head_only && rel.starts_with(crate::planner::TASKS_PREFIX))
+        .then(|| crate::planner::parse_task(text, stem_of(&id)).map(Box::new))
+        .flatten();
     Some(NoteRow {
+        task,
         cards: if head_only {
             Vec::new()
         } else {

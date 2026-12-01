@@ -19,6 +19,7 @@ pub mod literature;
 mod note;
 mod note_files;
 mod note_views;
+pub mod planner;
 pub mod registry;
 mod search;
 #[cfg(feature = "spreadsheet")]
