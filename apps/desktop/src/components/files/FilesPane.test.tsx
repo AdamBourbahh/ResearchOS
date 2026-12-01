@@ -236,10 +236,26 @@ describe("Files preview panel", () => {
     expect(within(panel).getByRole("button", { name: "Open with default app" })).toBeInTheDocument();
   });
 
-  it("Markdown offers Open as note", async () => {
+  it("Markdown renders, shows its source on demand and offers Open as note", async () => {
     const panel = await preview("notes.md");
-    await within(panel).findByLabelText("Text preview");
+    const doc = await within(panel).findByRole("article", { name: "Rendered document" });
+    expect(await within(doc).findByText("Title")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Open as note" })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Source" }));
+    expect(within(panel).getByLabelText("Text preview")).toHaveTextContent("# Title");
+  });
+
+  it("LaTeX files open as a rendered reading view", async () => {
+    ipc.filesList.mockImplementation(async (q: { kinds: string[] }) => (q.kinds.includes("folder") ? [] : [file("paper.tex", "code")]));
+    ipc.filesPreview.mockResolvedValue({ type: "text", text: "\\section{Method}\nWe use \\emph{attention}.", truncated: false, language: "latex" });
+    const user = userEvent.setup();
+    render(<FilesPane />);
+    await user.click((await screen.findAllByTestId("file-row"))[0] as HTMLElement);
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    const doc = await within(panel).findByRole("article", { name: "Rendered document" });
+    expect(await within(doc).findByText("Method")).toBeInTheDocument();
+    expect(within(doc).getByText("attention").tagName).toBe("EM");
+    expect(within(panel).getByText("Approximate reading view")).toBeInTheDocument();
   });
 
   it("images get a zoom toolbar", async () => {
@@ -267,23 +283,6 @@ describe("Files preview panel", () => {
     const panel = await screen.findByRole("complementary", { name: "Preview" });
     expect(await within(panel).findByTestId("pdf-reader")).toHaveTextContent("scan.pdf");
     expect(within(panel).queryByRole("button", { name: /Open in reader/ })).toBeNull();
-  });
-
-  it("video and audio play from the file protocol", async () => {
-    ipc.filesList.mockImplementation(async (q: { kinds: string[] }) => (q.kinds.includes("folder") ? [] : [file("talk.mp4", "video"), file("song.mp3", "audio")]));
-    ipc.filesPreview.mockImplementation(async (p: string) => ({ type: "media", path: p, mime: p.endsWith("mp4") ? "video/mp4" : "audio/mpeg", video: p.endsWith("mp4") }));
-    const user = userEvent.setup();
-    render(<FilesPane />);
-    await user.click(await waitFor(() => row("talk.mp4")));
-    const panel = await screen.findByRole("complementary", { name: "Preview" });
-    const video = await within(panel).findByLabelText("talk.mp4");
-    expect(video.tagName).toBe("VIDEO");
-    expect(video).toHaveAttribute("src", "wsfile://localhost/talk.mp4");
-    fireEvent.error(video);
-    expect(await within(panel).findByRole("alert")).toHaveTextContent("cannot be played here");
-    await user.click(row("song.mp3"));
-    const audio = await within(await screen.findByRole("complementary", { name: "Preview" })).findByLabelText("song.mp3");
-    expect(audio.tagName).toBe("AUDIO");
   });
 
   it("archives list their entries and binaries show a hex dump", async () => {

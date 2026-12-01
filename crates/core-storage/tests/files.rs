@@ -497,7 +497,7 @@ fn previews_text_images_pdf_csv_office_and_binary() {
 }
 
 #[test]
-fn previews_media_archives_and_files_of_unknown_type() {
+fn previews_archives_and_files_of_unknown_type() {
     let temp = tempfile::tempdir().expect("tmp");
     let root = temp.path();
     write(root, "media/talk.mp4", b"\0\0\0\x18ftypmp42");
@@ -525,18 +525,16 @@ fn previews_media_archives_and_files_of_unknown_type() {
     );
     let index = open(root);
 
-    assert_eq!(
-        index.preview_file("media/talk.mp4").expect("video"),
-        FilePreview::Media {
-            path: "media/talk.mp4".into(),
-            mime: "video/mp4".into(),
-            video: true
-        }
-    );
-    assert!(matches!(
-        index.preview_file("media/song.flac").expect("audio"),
-        FilePreview::Media { mime, video: false, .. } if mime == "audio/flac"
-    ));
+    for (path, kind) in [
+        ("media/talk.mp4", FileKind::Video),
+        ("media/song.flac", FileKind::Audio),
+    ] {
+        assert_eq!(
+            index.preview_file(path).expect(path),
+            FilePreview::Unsupported { kind },
+            "{path}"
+        );
+    }
     assert_eq!(
         index.preview_file("bundle.zip").expect("zip"),
         FilePreview::Archive {
@@ -593,12 +591,12 @@ fn raw_files_resolve_like_every_file_manager_path() {
     let temp = tempfile::tempdir().expect("tmp");
     let root = temp.path();
     write(root, "img/scan.TIF", b"II*\0");
-    write(root, "media/talk.mp4", b"0123456789");
+    write(root, "img/photo.jpg", b"0123456789");
     let index = open(root);
-    let raw = index.raw_file("media/talk.mp4").expect("raw");
+    let raw = index.raw_file("img/photo.jpg").expect("raw");
     assert_eq!(
         (raw.mime, raw.size, raw.transcode_tiff),
-        ("video/mp4", 10, false)
+        ("image/jpeg", 10, false)
     );
     assert_eq!(
         core_storage::raw::read_bytes(&raw.abs, 2, 3).expect("bytes"),

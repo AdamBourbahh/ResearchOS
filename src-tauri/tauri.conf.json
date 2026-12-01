@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: asset: http://asset.localhost wsfile: http://wsfile.localhost; media-src 'self' wsfile: http://wsfile.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self'; connect-src 'self' ipc: http://ipc.localhost; font-src 'self' data: blob:",
+      "csp": "default-src 'self'; img-src 'self' data: asset: http://asset.localhost wsfile: http://wsfile.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self'; connect-src 'self' ipc: http://ipc.localhost; font-src 'self' data: blob:",
       "freezePrototype": true
     }
   },

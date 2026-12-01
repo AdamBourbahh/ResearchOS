@@ -188,8 +188,7 @@ describe("preview view selection", () => {
     expect(paperKeyForPdf("x/y.pdf")).toBeNull();
   });
 
-  it("media stream from the file protocol, archives list entries, binaries show hex", () => {
-    expect(view("video", "talk.mp4", { type: "media", path: "talk.mp4", mime: "video/mp4", video: true })).toEqual({ view: "media", url: "wsfile://localhost/talk.mp4", mime: "video/mp4", video: true });
+  it("archives list entries, binaries show hex", () => {
     const entries = [{ name: "a.txt", size: 3, directory: false }];
     expect(view("archive", "a.zip", { type: "archive", entries, total: 9 })).toEqual({ view: "archive", entries, total: 9 });
     expect(view("other", "x.bin", { type: "hex", text: "00000000  de ad", truncated: true })).toEqual({ view: "hex", text: "00000000  de ad", truncated: true });

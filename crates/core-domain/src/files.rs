@@ -71,12 +71,6 @@ pub enum FilePreview {
         width: Option<u32>,
         height: Option<u32>,
     },
-    /// Audio or video streamed by the workspace file protocol (HTTP ranges).
-    Media {
-        path: String,
-        mime: String,
-        video: bool,
-    },
     /// Entries of a zip / tar / tar.gz archive (first `ARCHIVE_PREVIEW_ENTRIES`).
     Archive {
         entries: Vec<ArchiveEntry>,

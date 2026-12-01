@@ -1,8 +1,8 @@
 const WINDOWS = typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
 
 /**
- * URL of a workspace file on the `wsfile` protocol (Rust `file_protocol.rs`), for `<img>`,
- * `<audio>` and `<video>`. Same shape as Tauri's `convertFileSrc`: WebView2 only routes custom
+ * URL of a workspace file on the `wsfile` protocol (Rust `file_protocol.rs`), for `<img>`.
+ * Same shape as Tauri's `convertFileSrc`: WebView2 only routes custom
  * schemes as `http://<scheme>.localhost/`.
  */
 export function fileUrl(path: string): string {

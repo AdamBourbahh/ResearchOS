@@ -8,7 +8,6 @@ import { fileUrl } from "./url";
 export type PreviewView =
   | { view: "text"; text: string; truncated: boolean; language: string | null; asNote: string | null; extracted: boolean }
   | { view: "image"; url: string; width: number | null; height: number | null }
-  | { view: "media"; url: string; mime: string; video: boolean }
   | { view: "archive"; entries: ArchiveEntry[]; total: number }
   | { view: "hex"; text: string; truncated: boolean }
   | { view: "pdf"; path: string; pages: number | null; paperKey: string | null }
@@ -29,7 +28,6 @@ export function previewView(entry: Pick<FileEntry, "path" | "kind">, preview: Fi
         asNote: entry.kind === "note" ? noteIdOf(entry.path) : null, extracted: entry.kind === "office",
       };
     case "image": return { view: "image", url: fileUrl(preview.path), width: preview.width, height: preview.height };
-    case "media": return { view: "media", url: fileUrl(preview.path), mime: preview.mime, video: preview.video };
     case "archive": return { view: "archive", entries: preview.entries, total: preview.total };
     case "hex": return { view: "hex", text: preview.text, truncated: preview.truncated };
     case "pdf": return { view: "pdf", path: preview.path, pages: preview.pages, paperKey: paperKeyForPdf(preview.path) };

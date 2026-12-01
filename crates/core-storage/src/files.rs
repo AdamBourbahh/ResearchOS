@@ -292,7 +292,9 @@ impl Index {
             })
         };
         Ok(match kind {
-            FileKind::Folder => FilePreview::Unsupported { kind },
+            FileKind::Folder | FileKind::Audio | FileKind::Video => {
+                FilePreview::Unsupported { kind }
+            }
             FileKind::Other => {
                 if raw::looks_like_text(&entry.abs)? {
                     text_or_hex(&entry.abs)?
@@ -304,11 +306,6 @@ impl Index {
                 Ok(Some((entries, total))) => FilePreview::Archive { entries, total },
                 Ok(None) | Err(StorageError::Invalid(_)) => hex(&entry.abs)?,
                 Err(error) => return Err(error),
-            },
-            FileKind::Audio | FileKind::Video => FilePreview::Media {
-                path: path.to_owned(),
-                mime: raw::mime_for(name).to_owned(),
-                video: kind == FileKind::Video,
             },
             FileKind::Csv => FilePreview::Csv {
                 path: path.to_owned(),

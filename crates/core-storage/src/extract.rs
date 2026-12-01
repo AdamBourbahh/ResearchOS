@@ -91,8 +91,8 @@ pub(crate) fn kind_for(name: &str, directory: bool) -> FileKind {
         "csv" | "tsv" => FileKind::Csv,
         "bib" => FileKind::Bib,
         "zip" | "7z" | "tar" | "gz" | "tgz" | "rar" | "bz2" | "xz" => FileKind::Archive,
-        "mp3" | "wav" | "flac" | "ogg" | "oga" | "m4a" | "aac" | "opus" => FileKind::Audio,
-        "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" | "ogv" => FileKind::Video,
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" => FileKind::Audio,
+        "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" => FileKind::Video,
         "txt" | "text" | "log" | "rtf" | "markdown" | "rst" | "org" | "ini" | "cfg" => {
             FileKind::Text
         }

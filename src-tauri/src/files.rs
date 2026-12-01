@@ -95,9 +95,11 @@ fn inbox(app: &AppHandle, state: &AppState) -> Result<Arc<Inbox>, IpcError> {
     }
     let base = match crate::state::harness_env("RESEARCHOS_INBOX_DIR").map(PathBuf::from) {
         Some(dir) if dir.is_absolute() => dir,
+        // Linux without XDG user dirs (minimal installs, some desktops) has no Documents dir.
         _ => app
             .path()
             .document_dir()
+            .or_else(|_| app.path().home_dir().map(|home| home.join("Documents")))
             .map_err(|e| IpcError::new(IpcErrorCode::Io, e.to_string()))?
             .join("ResearchOS")
             .join("Inbox"),

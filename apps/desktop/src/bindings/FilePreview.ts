@@ -2,7 +2,7 @@
 import type { ArchiveEntry } from "./ArchiveEntry";
 import type { FileKind } from "./FileKind";
 
-export type FilePreview = { "type": "text", text: string, truncated: boolean, language: string | null, } | { "type": "image", path: string, width: number | null, height: number | null, } | { "type": "media", path: string, mime: string, video: boolean, } | { "type": "archive", entries: Array<ArchiveEntry>, 
+export type FilePreview = { "type": "text", text: string, truncated: boolean, language: string | null, } | { "type": "image", path: string, width: number | null, height: number | null, } | { "type": "archive", entries: Array<ArchiveEntry>, 
 /**
  * Number of entries in the archive.
  */

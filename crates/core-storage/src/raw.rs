@@ -1,4 +1,4 @@
-//! Raw workspace file access for the webview's `wsfile` protocol and the richer previews:
+//! Raw workspace file access for the webview's `wsfile` protocol (images) and the richer previews:
 //! MIME types, HTTP byte ranges, hex dumps, archive listings and TIFF -> PNG transcoding
 //! (webviews cannot decode TIFF).
 
@@ -13,7 +13,7 @@ use crate::{Result, StorageError};
 
 /// Longest body of one ranged response; players ask again for the rest.
 pub const MAX_RANGE_BYTES: u64 = 8 * 1024 * 1024;
-/// Longest body of a response without a `Range` header (images, small media).
+/// Longest body of a response without a `Range` header.
 pub const MAX_WHOLE_BYTES: u64 = 512 * 1024 * 1024;
 /// TIFF files above this are not transcoded.
 pub const MAX_TIFF_BYTES: u64 = 256 * 1024 * 1024;
@@ -47,18 +47,6 @@ pub fn mime_for(name: &str) -> &'static str {
         "ico" => "image/x-icon",
         "avif" => "image/avif",
         "tif" | "tiff" => "image/tiff",
-        "mp3" => "audio/mpeg",
-        "wav" => "audio/wav",
-        "flac" => "audio/flac",
-        "ogg" | "oga" | "opus" => "audio/ogg",
-        "m4a" => "audio/mp4",
-        "aac" => "audio/aac",
-        "mp4" | "m4v" => "video/mp4",
-        "webm" => "video/webm",
-        "ogv" => "video/ogg",
-        "mkv" => "video/x-matroska",
-        "mov" => "video/quicktime",
-        "avi" => "video/x-msvideo",
         "pdf" => "application/pdf",
         _ => "application/octet-stream",
     }
@@ -314,8 +302,7 @@ mod tests {
     #[test]
     fn mime_types_by_extension() {
         assert_eq!(mime_for("a/b/Photo.JPG"), "image/jpeg");
-        assert_eq!(mime_for("talk.mp4"), "video/mp4");
-        assert_eq!(mime_for("song.opus"), "audio/ogg");
+        assert_eq!(mime_for("slides.pdf"), "application/pdf");
         assert_eq!(mime_for("Makefile"), "application/octet-stream");
         assert!(is_tiff("scan.TIF"));
     }

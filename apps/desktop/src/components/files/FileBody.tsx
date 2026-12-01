@@ -1,7 +1,9 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import type { AnchoredHighlight } from "../../bindings/AnchoredHighlight";
 import type { ArchiveEntry } from "../../bindings/ArchiveEntry";
+import { latexToMarkdown } from "../../lib/files/latex";
 import { openExternal } from "../../lib/files/open";
+import { frontmatterEnd } from "../../lib/frontmatter";
 import { formatBytes, type PreviewView } from "../../lib/files/preview";
 import { useFiles } from "../../stores/files";
 import { usePanes } from "../../stores/panes";
@@ -9,6 +11,7 @@ import { btn, btnPrimary, Loading, mono } from "../planner/ui";
 
 const SheetView = lazy(() => import("../data/SheetView").then((m) => ({ default: m.SheetView })));
 const PdfReader = lazy(() => import("../literature/PdfReader"));
+const Markdown = lazy(() => import("../agent/Markdown").then((m) => ({ default: m.Markdown })));
 
 /** `panel`: the Files preview column (bounded heights). `pane`: a full workbench pane. */
 export type BodySize = "panel" | "pane";
@@ -18,6 +21,8 @@ export function FileBody({ path, name, view, size }: { path: string; name: strin
   const pane = size === "pane";
   switch (view.view) {
     case "text":
+      if (view.language === "markdown" || view.language === "latex")
+        return <RenderedText text={view.text} latex={view.language === "latex"} truncated={view.truncated} pane={pane} />;
       return (
         <div className={pane ? "h-full overflow-auto" : undefined}>
           {view.extracted && <p className="px-3 pt-2 text-2xs text-faint">Extracted text</p>}
@@ -34,8 +39,6 @@ export function FileBody({ path, name, view, size }: { path: string; name: strin
       );
     case "image":
       return <ImagePreview url={view.url} name={name} width={view.width} height={view.height} pane={pane} />;
-    case "media":
-      return <MediaPreview url={view.url} mime={view.mime} video={view.video} name={name} path={path} pane={pane} />;
     case "archive":
       return <ArchiveList entries={view.entries} total={view.total} pane={pane} />;
     case "pdf":
@@ -67,6 +70,35 @@ export function FileBody({ path, name, view, size }: { path: string; name: strin
         </div>
       );
   }
+}
+
+/** Markdown and LaTeX open rendered (KaTeX math), with the source one click away. */
+function RenderedText({ text, latex, truncated, pane }: { text: string; latex: boolean; truncated: boolean; pane: boolean }) {
+  const [source, setSource] = useState(false);
+  const markdown = useMemo(() => {
+    if (latex) return latexToMarkdown(text);
+    const end = frontmatterEnd(text);
+    return end === null ? text : text.slice(end);
+  }, [text, latex]);
+  return (
+    <div className={pane ? "flex h-full min-h-0 flex-col" : undefined}>
+      <div role="toolbar" aria-label="Document view" className="flex shrink-0 items-center gap-1 px-3 pt-2 text-xs">
+        <button type="button" className={btn} aria-pressed={!source} onClick={() => setSource(false)}>Rendered</button>
+        <button type="button" className={btn} aria-pressed={source} onClick={() => setSource(true)}>Source</button>
+        {latex && !source && <span className="ml-auto text-2xs text-faint">Approximate reading view</span>}
+      </div>
+      <div className={pane ? "min-h-0 flex-1 overflow-auto" : undefined}>
+        {source ? (
+          <pre aria-label="Text preview" className="selectable overflow-auto whitespace-pre px-3 py-2 font-mono text-xs leading-5 text-fg">{text}</pre>
+        ) : (
+          <article aria-label="Rendered document" className={`px-4 py-3 text-sm ${pane ? "mx-auto max-w-3xl" : ""}`}>
+            <Suspense fallback={<Loading />}><Markdown text={markdown} /></Suspense>
+          </article>
+        )}
+        {truncated && <p className="px-3 pb-2 text-2xs text-warn">Preview truncated. Open the file with its default app to see everything.</p>}
+      </div>
+    </div>
+  );
 }
 
 const NO_HIGHLIGHTS: AnchoredHighlight[] = [];
@@ -109,28 +141,6 @@ function ImagePreview({ url, name, width, height, pane }: { url: string; name: s
             className={zoom === "fit" ? fitClass : "block"} />
         )}
       </div>
-    </div>
-  );
-}
-
-function MediaPreview({ url, mime, video, name, path, pane }: { url: string; mime: string; video: boolean; name: string; path: string; pane: boolean }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <div className="grid gap-2 px-3 py-3 text-sm">
-        <p role="alert" className="text-err">{name} ({mime}) cannot be played here: the codec is not available in this system's media framework.</p>
-        <button type="button" className={`${btnPrimary} justify-self-start`} onClick={() => openExternal(path)}>Open externally</button>
-      </div>
-    );
-  }
-  return video ? (
-    <div className={`flex items-center justify-center bg-black ${pane ? "h-full" : ""}`}>
-      <video aria-label={name} controls preload="metadata" src={url} onError={() => setFailed(true)}
-        className={pane ? "max-h-full max-w-full" : "max-h-[56vh] w-full"} />
-    </div>
-  ) : (
-    <div className="p-3">
-      <audio aria-label={name} controls preload="metadata" src={url} onError={() => setFailed(true)} className="w-full" />
     </div>
   );
 }

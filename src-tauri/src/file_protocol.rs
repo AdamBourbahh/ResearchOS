@@ -1,5 +1,6 @@
-//! `wsfile://` - streams files of the active workspace to the WebView so images, audio and
-//! video render natively (`<img>`, `<audio>`, `<video>`) without base64 over IPC. The URL
+//! `wsfile://` - serves files of the active workspace to the WebView so images of any size
+//! render natively in `<img>` without base64 over IPC. (WebKitGTK refuses custom schemes as
+//! media sources, so audio/video are not routed here.) The URL
 //! path is the percent-encoded workspace-relative path (`convertFileSrc(path, "wsfile")`).
 //! Resolution is `Index::raw_file` (no `..`, links or `.researchos`); ranges are capped at
 //! `raw::MAX_RANGE_BYTES` per response.
