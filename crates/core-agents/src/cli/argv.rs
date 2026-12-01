@@ -16,8 +16,9 @@
 //! * `cmd.exe` runs with `/d` (no AutoRun) and `/v:off` (no `!var!` expansion).
 //!
 //! `.ps1` shims run through `powershell -File`, which binds arguments as literal strings;
-//! the prompt still goes through stdin. `cmd.exe` and PowerShell themselves are refused as
-//! the program of a template that receives `{prompt}`: they would evaluate it.
+//! the prompt still goes through stdin. Shells themselves (`cmd.exe`, PowerShell, `sh`,
+//! `bash`, ...) are refused as the program of a template that receives `{prompt}`: they
+//! would evaluate it.
 
 use std::path::{Path, PathBuf};
 
@@ -114,11 +115,28 @@ pub fn batch_quote(arg: &str) -> Result<String, CliError> {
     Ok(out)
 }
 
-fn is_windows_shell(program: &Path) -> bool {
+fn is_shell(program: &Path) -> bool {
     let stem = program
         .file_stem()
         .map(|s| s.to_string_lossy().to_ascii_lowercase());
-    matches!(stem.as_deref(), Some("cmd" | "powershell" | "pwsh"))
+    matches!(
+        stem.as_deref(),
+        Some(
+            "cmd"
+                | "powershell"
+                | "pwsh"
+                | "sh"
+                | "bash"
+                | "dash"
+                | "zsh"
+                | "ksh"
+                | "mksh"
+                | "fish"
+                | "csh"
+                | "tcsh"
+                | "busybox"
+        )
+    )
 }
 
 fn path_str(p: &Path) -> Result<&str, CliError> {
@@ -145,9 +163,9 @@ pub fn plan_command(
             let prompt = vars.prompt.ok_or_else(|| {
                 CliError::Unsupported("this command needs a prompt (structured mode)".into())
             })?;
-            if kind == ProgramKind::Direct && is_windows_shell(program) {
+            if kind == ProgramKind::Direct && is_shell(program) {
                 return Err(CliError::UnsafeArgument(
-                    "cmd.exe/PowerShell would evaluate {prompt}; call the CLI directly".into(),
+                    "a shell would evaluate {prompt}; call the CLI directly".into(),
                 ));
             }
             if kind != ProgramKind::Direct {
@@ -389,11 +407,15 @@ mod tests {
             cwd: Path::new("C:/ws"),
             mcp_config: None,
         };
-        for shell in [r"C:\Windows\System32\cmd.exe", r"C:\x\pwsh.exe"] {
+        #[cfg(windows)]
+        let shells = [r"C:\Windows\System32\cmd.exe", r"C:\x\pwsh.exe"];
+        #[cfg(not(windows))]
+        let shells = ["/bin/sh", "/usr/bin/bash", "/usr/bin/zsh", "/opt/pwsh/pwsh"];
+        for shell in shells {
             assert!(matches!(
                 plan_command(
                     Path::new(shell),
-                    &argv(&["cmd", "/c", "echo {prompt}"]),
+                    &argv(&["sh", "-c", "echo {prompt}"]),
                     &vars,
                     &interp()
                 ),
@@ -458,8 +480,12 @@ mod tests {
         assert!(check_launcher_path(Path::new(r"C:\Users\A B\Temp\l.cmd")).is_ok());
         assert!(check_launcher_path(Path::new(r"C:\Users\A&B\Temp\l.cmd")).is_err());
         assert!(check_launcher_path(Path::new(r"C:\x (y)\l.cmd")).is_err());
-        let i = Interpreters::detect();
-        assert!(i.cmd.is_absolute());
-        assert!(i.powershell.to_string_lossy().contains("powershell"));
+        // Script shims only exist on Windows; elsewhere the detected paths are never used.
+        #[cfg(windows)]
+        {
+            let i = Interpreters::detect();
+            assert!(i.cmd.is_absolute());
+            assert!(i.powershell.to_string_lossy().contains("powershell"));
+        }
     }
 }
