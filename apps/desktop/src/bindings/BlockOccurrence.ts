@@ -5,4 +5,8 @@ import type { WorkspaceId } from "./WorkspaceId";
 /**
  * A block on a concrete date (Today / week grid).
  */
-export type BlockOccurrence = { workspace: WorkspaceId, block: ScheduleBlock, date: string, startsAt: number, endsAt: number, };
+export type BlockOccurrence = { workspace: WorkspaceId, block: ScheduleBlock, 
+/**
+ * `#rrggbb` of the block's subject from `planner/subjects.yaml`; `None` when unknown.
+ */
+subjectColor: string | null, date: string, startsAt: number, endsAt: number, };

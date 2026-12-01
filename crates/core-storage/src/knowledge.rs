@@ -204,7 +204,7 @@ fn fold_special(c: char) -> Option<&'static str> {
 
 /// File-name slug: lowercase, Latin diacritics folded to ASCII, other letters kept,
 /// everything else collapsed into single `-`, at most `max_chars` chars and `max_bytes` bytes.
-fn slugify(title: &str, max_chars: usize, max_bytes: usize) -> String {
+pub(crate) fn slugify(title: &str, max_chars: usize, max_bytes: usize) -> String {
     let mut out = String::new();
     let mut pending_dash = false;
     for c in title.nfd() {

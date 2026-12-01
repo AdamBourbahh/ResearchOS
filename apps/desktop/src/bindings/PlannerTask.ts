@@ -11,7 +11,12 @@ export type PlannerTask = { id: NoteId, workspace: WorkspaceId, title: string, s
 /**
  * Subject name (matches `Subject.name`).
  */
-subject: string | null, component: Component | null, checklist: Array<ChecklistItem>, 
+subject: string | null, 
+/**
+ * `#rrggbb` of `subject` from the workspace's `planner/subjects.yaml`; `None` when the
+ * task has no subject or the subject is unknown.
+ */
+subjectColor: string | null, component: Component | null, checklist: Array<ChecklistItem>, 
 /**
  * First ~200 chars of the body (without checklist), for list rows.
  */

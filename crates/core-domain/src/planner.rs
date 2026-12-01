@@ -79,6 +79,10 @@ pub struct PlannerTask {
     pub estimate_min: Option<u32>,
     /// Subject name (matches `Subject.name`).
     pub subject: Option<String>,
+    /// `#rrggbb` of `subject` from the workspace's `planner/subjects.yaml`; `None` when the
+    /// task has no subject or the subject is unknown.
+    #[serde(default)]
+    pub subject_color: Option<String>,
     pub component: Option<Component>,
     pub checklist: Vec<ChecklistItem>,
     /// First ~200 chars of the body (without checklist), for list rows.
@@ -101,6 +105,7 @@ pub struct TaskUpsert {
     /// `Some("")` clears the field.
     pub due: Option<String>,
     pub due_time: Option<String>,
+    /// `Some(0)` clears the estimate.
     pub estimate_min: Option<u32>,
     pub subject: Option<String>,
     pub component: Option<Component>,
@@ -203,6 +208,9 @@ pub struct ScheduleBlock {
 pub struct BlockOccurrence {
     pub workspace: WorkspaceId,
     pub block: ScheduleBlock,
+    /// `#rrggbb` of the block's subject from `planner/subjects.yaml`; `None` when unknown.
+    #[serde(default)]
+    pub subject_color: Option<String>,
     pub date: String,
     #[ts(type = "number")]
     pub starts_at: UnixMillis,

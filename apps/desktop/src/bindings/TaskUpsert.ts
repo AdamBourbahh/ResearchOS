@@ -14,7 +14,11 @@ export type TaskUpsert = { id: NoteId | null, title: string | null, status: Task
 /**
  * `Some("")` clears the field.
  */
-due: string | null, dueTime: string | null, estimateMin: number | null, subject: string | null, component: Component | null, checklist: Array<ChecklistItem> | null, body: string | null, 
+due: string | null, dueTime: string | null, 
+/**
+ * `Some(0)` clears the estimate.
+ */
+estimateMin: number | null, subject: string | null, component: Component | null, checklist: Array<ChecklistItem> | null, body: string | null, 
 /**
  * Conflict detection like `NoteWrite.baseMtime`.
  */

@@ -1,0 +1,17 @@
+[package]
+name = "core-planner"
+description = "ResearchOS planner logic ported from Locked-In: quick-add parsing, grouping, schedule, grades, focus stats, .ics export, reminders, backup import."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-domain = { path = "../core-domain" }
+serde_json.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[lints]
+workspace = true
