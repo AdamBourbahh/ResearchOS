@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kernel-interrupt"
+description = "Enables the kernel_interrupt command without any pre-configured scope."
+commands.allow = ["kernel_interrupt"]
+
+[[permission]]
+identifier = "deny-kernel-interrupt"
+description = "Denies the kernel_interrupt command without any pre-configured scope."
+commands.deny = ["kernel_interrupt"]

@@ -84,11 +84,23 @@ function Turn({ turn }: { turn: AssistantTurn }) {
 }
 
 function Composer({ placeholder, busy, onSend }: { placeholder: string; busy: boolean; onSend: (text: string) => Promise<boolean> }) {
+  const storeDraft = useAssistant((s) => s.draft);
   const [text, setText] = useState("");
+
+  // Apply store draft when it is set externally (e.g. "Fix Cell with Agent").
+  useEffect(() => {
+    if (storeDraft) setText(storeDraft);
+  }, [storeDraft]);
+
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (!text.trim() || busy) return;
-    void onSend(text).then((ok) => ok && setText(""));
+    void onSend(text).then((ok) => {
+      if (ok) {
+        setText("");
+        useAssistant.getState().setDraft("");
+      }
+    });
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {

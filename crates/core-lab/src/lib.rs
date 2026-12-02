@@ -1,5 +1,7 @@
 //! Experiment ingestion and numeric processing for ResearchOS.
 mod binary;
+#[cfg(feature = "parquet")]
+pub mod convert;
 mod export;
 mod ingest;
 mod lab;

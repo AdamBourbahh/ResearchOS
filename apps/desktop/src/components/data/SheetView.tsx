@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SheetFile } from "../../bindings/SheetFile";
 import type { SheetEdit } from "../../bindings/SheetEdit";
 import type { SheetOrder } from "../../bindings/SheetOrder";
-import { openSheet, saveSheet, sheetChart, sheetPage } from "../../ipc/data";
+import { exportSheetParquet, openSheet, saveSheet, sheetChart, sheetPage } from "../../ipc/data";
 import type { Series } from "../../ipc/binary";
 import { toIpcError } from "../../ipc/core";
 import { Alert, button, input, toolbar, useRequest } from "../literature/shared";
@@ -120,6 +120,20 @@ export function SheetView({ initialPath = null, onOpened }: SheetViewProps = {})
     setMessage("");
   }
 
+  async function exportParquet() {
+    if (!file || changes.length) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      setMessage(`Parquet saved to ${await exportSheetParquet(file)}.`);
+    } catch (e) {
+      setError(toIpcError(e).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function save() {
     if (!file || changes.length === 0 || editing) return;
     setBusy(true);
@@ -150,13 +164,15 @@ export function SheetView({ initialPath = null, onOpened }: SheetViewProps = {})
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label="CSV spreadsheet">
       <div className={toolbar}>
-        <button type="button" className={button} disabled={busy || Boolean(editing)} onClick={() => void pick()}>Open CSV…</button>
+        <button type="button" className={button} disabled={busy || Boolean(editing)} onClick={() => void pick()}>Open CSV or Parquet…</button>
         {file && <>
           <span className="min-w-0 flex-1 truncate font-mono text-xs text-dim" title={file.path}>{file.path}</span>
           <button type="button" className={button} disabled={busy || Boolean(editing)} onClick={() => void pick(file.path)}>Reload</button>
           <button type="button" className={`${button} border-accent text-accent`} disabled={busy || Boolean(editing) || !changes.length} onClick={() => void save()}>
             Save changes{changes.length ? ` (${changes.length})` : ""}
           </button>
+          <button type="button" className={button} title={changes.length ? "Save your changes first" : "Write this table as a Parquet file next to it"}
+            disabled={busy || Boolean(editing) || changes.length > 0} onClick={() => void exportParquet()}>Export Parquet</button>
         </>}
         {busy && <span aria-live="polite" className="text-xs text-dim">Working…</span>}
       </div>
@@ -164,8 +180,8 @@ export function SheetView({ initialPath = null, onOpened }: SheetViewProps = {})
       {message && <p role="status" className="px-3 py-1 text-xs text-ok">{message}</p>}
       {!file ? (
         <div className="max-w-[35rem] p-5 text-sm text-dim">
-          <h2 className="mb-1 text-base font-semibold text-fg">Open a workspace CSV</h2>
-          <p>Use the first row as the column headers. Select a cell to edit it.</p>
+          <h2 className="mb-1 text-base font-semibold text-fg">Open a workspace CSV or Parquet file</h2>
+          <p>Use the first row as the column headers. Select a cell to edit it. A Parquet file opens as a CSV copy next to it.</p>
         </div>
       ) : (
         <>

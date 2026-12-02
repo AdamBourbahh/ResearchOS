@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-python-envs"
+description = "Enables the python_envs command without any pre-configured scope."
+commands.allow = ["python_envs"]
+
+[[permission]]
+identifier = "deny-python-envs"
+description = "Denies the python_envs command without any pre-configured scope."
+commands.deny = ["python_envs"]

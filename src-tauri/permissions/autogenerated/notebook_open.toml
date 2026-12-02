@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notebook-open"
+description = "Enables the notebook_open command without any pre-configured scope."
+commands.allow = ["notebook_open"]
+
+[[permission]]
+identifier = "deny-notebook-open"
+description = "Denies the notebook_open command without any pre-configured scope."
+commands.deny = ["notebook_open"]

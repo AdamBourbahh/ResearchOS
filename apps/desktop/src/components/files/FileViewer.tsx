@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { FileKind } from "../../bindings/FileKind";
 import type { FilePreview } from "../../bindings/FilePreview";
 import { toIpcError } from "../../ipc/core";
@@ -8,6 +8,8 @@ import { nameOf } from "../../lib/files/path";
 import { previewView } from "../../lib/files/preview";
 import { btn, Loading } from "../planner/ui";
 import { FileBody } from "./FileBody";
+
+const NotebookView = lazy(() => import("../notebook/NotebookView"));
 
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; preview: FilePreview };
 
@@ -26,6 +28,25 @@ export default function FileViewer({ path, fileKind, page }: { path: string; fil
   }, [path]);
 
   const name = nameOf(path);
+  const isNotebook = /\.ipynb$/i.test(path);
+
+  if (isNotebook) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-1.5 text-xs">
+          <span className="min-w-0 flex-1 truncate font-mono text-faint" title={path}>{path}</span>
+          <button type="button" className={btn} onClick={() => openExternal(path)}>Open externally</button>
+          <button type="button" className={btn} onClick={() => revealInExplorer(path)}>Show in folder</button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <Suspense fallback={<Loading />}>
+            <NotebookView path={path} />
+          </Suspense>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-1.5 text-xs">

@@ -18,6 +18,7 @@ pub mod library;
 pub mod links;
 mod note_files;
 pub mod notebooklm;
+pub mod notebooks;
 pub use note_files::{NoteFileOperation, NoteFileResult};
 pub mod literature;
 pub mod paper;
@@ -50,6 +51,10 @@ pub use notebooklm::{
     ARTIFACTS_DIR, AgentKind, NOTEBOOKLM_BINDING_PATH, NlmAnswer, NlmCitation, NlmHealth,
     NlmNotebook, NlmQuery, NlmSource, NlmUsage, NlmUsageWindow, NotebookBinding, SourceSyncState,
     SourceSyncStatus, StudioArtifact, StudioKind, SyncFailure, SyncReport, SyncedSource,
+};
+pub use notebooks::{
+    KernelBackend, KernelEvent, KernelInfo, KernelState, NbCell, NbCellType, NbDoc, PythonEnv,
+    PythonEnvKind,
 };
 pub use paper::{Author, Highlight, Paper, Rect};
 pub use refs::EntityRef;

@@ -17,13 +17,16 @@ import {
 import { usePanes } from "./panes";
 import { notify, reportError } from "./toast";
 
-export type FilesView = "list" | "grid";
+/** `table` / `board`: the folder's notes by front matter (filterable table, Kanban). */
+export type FilesView = "list" | "grid" | "table" | "board";
+const VIEWS: readonly FilesView[] = ["list", "grid", "table", "board"];
 export type FilesMode = "browse" | "duplicates";
 
 const VIEW_KEY = "researchos.files.view";
 const readView = (): FilesView => {
   try {
-    return localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list";
+    const saved = localStorage.getItem(VIEW_KEY);
+    return VIEWS.find((v) => v === saved) ?? "list";
   } catch {
     return "list";
   }

@@ -68,3 +68,41 @@ Decisions
 Verification: fmt, clippy -D warnings, Rust 715 passed (API-chat tests removed), UI 438
 passed, tsc, Vite build, anti-hardcode scan clean.
 Next: Phase 11 entry point - `jupyter-zmq-client` compile spike, then `crates/core-notebooks`.
+
+## Phase 11 - Executable Jupyter notebooks
+
+Files
+- `crates/core-notebooks/` (new): `nbformat.rs` (lossless JSON editing, ids added on open,
+  nbformat formatting: sorted keys, 1-space indent), `kernel.rs` (`Kernels` registry, one
+  kernel per notebook, `KernelHandle` kills on drop), `jupyter.rs` (ipykernel over ZeroMQ via
+  `jupyter-zmq-client` 3.0.1 + `jupyter-protocol` 2.0.4 on a per-kernel Tokio runtime;
+  interrupt via control `interrupt_request`), `bridge.rs` + `assets/kernel_bridge.py`
+  (stdlib-only NDJSON worker; real SIGINT on POSIX), `envs.rs` (workspace `.venv`/`venv`,
+  `conda info --envs --json`, kernelspecs, PATH Python; ipykernel probe + uv install hint).
+- `core-domain/src/notebooks.rs` (NbDoc/NbCell with raw nbformat outputs, PythonEnv,
+  KernelInfo/State/Event); `src-tauri/src/notebooks.rs` (9 commands); kernels live in
+  `Active` and stop with the workspace.
+- UI (thin-ui-engineer subagent): `lib/notebook/{outputs,model}.ts`, `components/notebook/
+  NotebookView.tsx` (env picker, kernel controls, CodeMirror Python cells, Shift+Enter,
+  ANSI/HTML-sanitized/PNG/SVG/LaTeX outputs, autosave + conflict banner, "Fix Cell with Agent"
+  prefilling the assistant draft); `.ipynb` opens there from Files/citations.
+
+Decisions: `runtimelib` is deprecated (re-exports `jupyter-zmq-client`), which compiles with
+Tokio 1.54. Without ipykernel the bridge runs cells, so notebooks work on this machine's bare
+python3; envs are picked from the discovered list only (no arbitrary programs).
+
+## Phase 12 - Binder modules
+
+- Parquet: `core-lab/src/convert.rs` (Parquet<->CSV, arrow-csv type inference); Data's
+  Open dialog accepts `.parquet` (opens a CSV copy), "Export Parquet" in the sheet.
+- PDFs: `core-storage/src/pdf_notes.rs` (`<name>.notes.md` with `## p. N` + quotes),
+  `src-tauri/src/binder.rs` (`pdf_notes_open/add`, `pdf_page_image`); file PDF panes get
+  "Open notes" (split pane), "Add to notes" for selections, and "Transcribe page to
+  LaTeX/Markdown" (page PNG saved under agent_context/pages, Editor-mode draft).
+- Folder views: Files pane "Table" / "Kanban" render the folder's notes by front matter
+  (`NoteViews` with a fixed folder).
+
+Verification (phases 11-12): fmt, check, clippy -D warnings, Rust 737 passed + live
+ipykernel test passed (`RESEARCHOS_TEST_IPYKERNEL_PYTHON`), UI 492 passed, tsc, Vite build,
+frozen lockfile, anti-hardcode scan clean (expects only in tests).
+Not run here: `pnpm tauri build`, perf-probe, CDP E2E (Windows/WebView2), `agy` (missing).

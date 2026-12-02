@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import type { AnchoredHighlight } from "../../bindings/AnchoredHighlight";
 import type { ArchiveEntry } from "../../bindings/ArchiveEntry";
 import type { NotebookCell } from "../../bindings/NotebookCell";
@@ -9,7 +9,12 @@ import { openExternal } from "../../lib/files/open";
 import { frontmatterEnd } from "../../lib/frontmatter";
 import { formatBytes, type PreviewView } from "../../lib/files/preview";
 import { useFiles } from "../../stores/files";
+import { pdfNotesAdd, pdfNotesOpen, pdfPageImage } from "../../ipc/binder";
+import { transcriptionRequest } from "../../lib/files/transcribe";
+import { useAssistant } from "../../stores/assistant";
 import { usePanes } from "../../stores/panes";
+import { notify, reportError } from "../../stores/toast";
+import { useUi } from "../../stores/ui";
 import { btn, btnPrimary, Loading, mono } from "../planner/ui";
 
 const SheetView = lazy(() => import("../data/SheetView").then((m) => ({ default: m.SheetView })));
@@ -164,13 +169,65 @@ function NotebookOutputView({ output, options }: { output: NotebookOutput; optio
 const NO_HIGHLIGHTS: AnchoredHighlight[] = [];
 const noop = () => {};
 
+/** Open the PDF's `.notes.md` in a pane beside the focused one. */
+async function openPdfNotes(path: string): Promise<void> {
+  try {
+    const id = await pdfNotesOpen(path);
+    const panes = usePanes.getState();
+    if (panes.focusedId) await panes.openNoteBeside(id, panes.focusedId);
+    else await panes.openNote(id);
+  } catch (e) {
+    reportError(e);
+  }
+}
+
 function FilePdf({ path, initialPage = 1 }: { path: string; initialPage?: number }) {
   const [page, setPage] = useState(initialPage);
+  const [busy, setBusy] = useState(false);
+  const capture = useRef<(() => string | null) | null>(null);
+  const addNote = async (anchor: { page: number; text: string }) => {
+    try {
+      const id = await pdfNotesAdd(path, anchor.page, anchor.text, "");
+      notify(`Added to notes (p. ${anchor.page})`, { label: "Open notes", run: () => void usePanes.getState().openNote(id) });
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const transcribe = async () => {
+    const url = capture.current?.();
+    if (!url) {
+      notify("The page is still rendering");
+      return;
+    }
+    setBusy(true);
+    try {
+      const image = await pdfPageImage(path, page, url.slice(url.indexOf(",") + 1));
+      const assistant = useAssistant.getState();
+      assistant.setMode("editor");
+      assistant.setTab("chat");
+      assistant.setDraft(transcriptionRequest(path, page, image));
+      useUi.getState().setAssistantOpen(true);
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <Suspense fallback={<Loading />}>
-      <PdfReader key={path} citeKey="" path={path} page={page} setPage={setPage} selected={undefined}
-        highlights={NO_HIGHLIGHTS} saving={false} onOpen={noop} onHighlight={noop} />
-    </Suspense>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-line px-3 py-1.5">
+        <button type="button" className={btn} onClick={() => void openPdfNotes(path)} title="Open this PDF's .notes.md beside it">Open notes</button>
+        <button type="button" className={btn} disabled={busy} onClick={() => void transcribe()} title="Send this page to the assistant (Editor mode) to write it as LaTeX/Markdown">
+          {busy ? "Preparing…" : "Transcribe page to LaTeX/Markdown"}
+        </button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <Suspense fallback={<Loading />}>
+          <PdfReader key={path} citeKey="" path={path} page={page} setPage={setPage} selected={undefined}
+            highlights={NO_HIGHLIGHTS} saving={false} onOpen={noop} onHighlight={noop} onNote={(a) => void addNote(a)} captureRef={capture} />
+        </Suspense>
+      </div>
+    </div>
   );
 }
 

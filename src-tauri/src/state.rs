@@ -83,6 +83,8 @@ pub struct Active {
     pub learning: Arc<core_learning::Learning>,
     pub sheets: Arc<core_storage::sheets::Sheets>,
     pub cli: Arc<core_agents::cli::CliProcesses>,
+    /// Notebook kernels (one per notebook path), shut down with the workspace.
+    pub kernels: Arc<core_notebooks::Kernels>,
     pub scanning: Arc<AtomicBool>,
     _watcher: WorkspaceWatcher,
     _lab_watcher: core_lab::LabWatcher,
@@ -93,6 +95,7 @@ impl Drop for Active {
         self.sheets.close();
         self.learning.close();
         self.cli.kill_all();
+        self.kernels.shutdown_all();
         self.literature.close();
     }
 }
@@ -246,6 +249,7 @@ impl Active {
             literature,
             learning,
             cli,
+            kernels: Arc::new(core_notebooks::Kernels::new()),
             scanning,
             _watcher: watcher,
             _lab_watcher: lab_watcher,

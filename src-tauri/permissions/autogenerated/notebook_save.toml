@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notebook-save"
+description = "Enables the notebook_save command without any pre-configured scope."
+commands.allow = ["notebook_save"]
+
+[[permission]]
+identifier = "deny-notebook-save"
+description = "Denies the notebook_save command without any pre-configured scope."
+commands.deny = ["notebook_save"]

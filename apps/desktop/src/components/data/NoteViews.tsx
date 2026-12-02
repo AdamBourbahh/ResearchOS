@@ -25,7 +25,8 @@ function moveMonth(month: string, delta: number) {
   return monthOf(date, true);
 }
 
-export function NoteViews({ leafId }: { leafId: string }) {
+/** `folder` fixes the notes folder (Files pane views); without it the user picks one. */
+export function NoteViews({ leafId, folder: fixedFolder, initialView = "Table" }: { leafId: string; folder?: string; initialView?: (typeof VIEWS)[number] }) {
   const notes = useWorkspace((s) => s.notes);
   const folders = useMemo(() => {
     const seen = new Set<string>();
@@ -40,8 +41,8 @@ export function NoteViews({ leafId }: { leafId: string }) {
     }
     return [...seen].sort((a, b) => a.localeCompare(b));
   }, [notes]);
-  const [view, setView] = useState<(typeof VIEWS)[number]>("Table");
-  const [folder, setFolder] = useState("");
+  const [view, setView] = useState<(typeof VIEWS)[number]>(initialView);
+  const [folder, setFolder] = useState(fixedFolder ?? "");
   const [filter, setFilter] = useState("");
   const [filterField, setFilterField] = useState("");
   const [sort, setSort] = useState<{ field: string | null; descending: boolean }>({ field: null, descending: false });
@@ -91,6 +92,11 @@ export function NoteViews({ leafId }: { leafId: string }) {
     setDate("");
     setOffset(0);
   }
+  useEffect(() => {
+    if (fixedFolder !== undefined && fixedFolder !== folder) chooseFolder(fixedFolder);
+    // follow the Files pane's folder only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixedFolder]);
 
   function chooseSort(field: string | null) {
     setSort((old) => ({ field, descending: old.field === field && !old.descending }));
@@ -115,10 +121,10 @@ export function NoteViews({ leafId }: { leafId: string }) {
     <section aria-label="Note views" className="flex h-full min-h-0 flex-col">
       <div className={toolbar}>
         <Segmented label="Note layout" options={VIEWS} value={view} onChange={(next) => { setView(next); setOffset(0); }} />
-        <select aria-label="Notes folder" className={`${input} max-w-48`} value={folder} onChange={(e) => chooseFolder(e.target.value)}>
+        {fixedFolder === undefined && <select aria-label="Notes folder" className={`${input} max-w-48`} value={folder} onChange={(e) => chooseFolder(e.target.value)}>
           <option value="">All folders</option>
           {folders.map((path) => <option key={path} value={path}>{path}</option>)}
-        </select>
+        </select>}
         <input aria-label="Filter notes" className={`${input} w-36`} value={filter} maxLength={256} placeholder="Filter notes"
           onChange={(e) => { setFilter(e.target.value); setOffset(0); }} />
         {fields.length > 0 && <select aria-label="Filter note field" className={`${input} max-w-36`} value={filterField} onChange={(e) => { setFilterField(e.target.value); setOffset(0); }}>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kernel-restart"
+description = "Enables the kernel_restart command without any pre-configured scope."
+commands.allow = ["kernel_restart"]
+
+[[permission]]
+identifier = "deny-kernel-restart"
+description = "Denies the kernel_restart command without any pre-configured scope."
+commands.deny = ["kernel_restart"]

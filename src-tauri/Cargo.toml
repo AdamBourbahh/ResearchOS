@@ -24,6 +24,7 @@ core-mcp = { path = "../crates/core-mcp" }
 core-learning = { path = "../crates/core-learning", features = ["capsule"] }
 core-planner = { path = "../crates/core-planner" }
 core-notebooklm = { path = "../crates/core-notebooklm" }
+core-notebooks = { path = "../crates/core-notebooks" }
 tauri = { version = "~2.12.7", features = [] }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-notification = "2.8.1"

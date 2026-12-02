@@ -390,6 +390,30 @@ impl AgentContext {
         atomic_write(&path, next.as_bytes())
     }
 
+    /// Save a rendered page image of `pdf_rel` (PNG, base64) for an agent to read; returns
+    /// its workspace-relative path.
+    pub fn save_page_image(
+        &self,
+        pdf_rel: &str,
+        page: u32,
+        png_base64: &str,
+    ) -> std::io::Result<String> {
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(png_base64.trim())
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        if !bytes.starts_with(b"\x89PNG") {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "not a PNG image",
+            ));
+        }
+        self.ensure_ignored()?;
+        let rel = format!("{AGENT_CONTEXT_DIR}/pages/{pdf_rel}.p{page}.png");
+        atomic_write(&self.root.join(&rel), &bytes)?;
+        Ok(rel)
+    }
+
     /// Re-extract the given workspace files when they changed, drop extracts of files that
     /// are gone. Returns what changed.
     pub fn refresh(&self, rels: &[String]) -> std::io::Result<Refresh> {
@@ -540,6 +564,17 @@ mod tests {
         assert_eq!(done.removed, 1);
         assert!(!ctx.extract_path("data.csv").exists());
         assert!(!ctx.manifest().entries.contains_key("data.csv"));
+    }
+
+    #[test]
+    fn page_images_are_saved_as_png_only() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let ctx = AgentContext::new(dir.path());
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        let rel = ctx.save_page_image("notes/hw.pdf", 2, png).expect("save");
+        assert_eq!(rel, ".researchos/agent_context/pages/notes/hw.pdf.p2.png");
+        assert!(dir.path().join(&rel).is_file());
+        assert!(ctx.save_page_image("notes/hw.pdf", 2, "aGVsbG8=").is_err());
     }
 
     #[test]

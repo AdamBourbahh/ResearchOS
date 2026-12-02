@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kernel-start"
+description = "Enables the kernel_start command without any pre-configured scope."
+commands.allow = ["kernel_start"]
+
+[[permission]]
+identifier = "deny-kernel-start"
+description = "Denies the kernel_start command without any pre-configured scope."
+commands.deny = ["kernel_start"]

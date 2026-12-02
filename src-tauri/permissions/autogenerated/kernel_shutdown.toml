@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kernel-shutdown"
+description = "Enables the kernel_shutdown command without any pre-configured scope."
+commands.allow = ["kernel_shutdown"]
+
+[[permission]]
+identifier = "deny-kernel-shutdown"
+description = "Denies the kernel_shutdown command without any pre-configured scope."
+commands.deny = ["kernel_shutdown"]

@@ -76,6 +76,10 @@ interface Props {
   setPage: (page: number) => void;
   onOpen: (fingerprint: string) => void;
   onHighlight: (anchor: SelectionAnchor) => void;
+  /** Workspace PDFs (`path`): "Add to notes" sends the selection here. */
+  onNote?: (anchor: SelectionAnchor) => void;
+  /** Filled with a function returning the rendered page as a PNG data URL. */
+  captureRef?: { current: (() => string | null) | null };
 }
 
 export default function PdfReader({
@@ -87,11 +91,20 @@ export default function PdfReader({
   setPage,
   onOpen,
   onHighlight,
+  onNote,
+  captureRef,
   saving,
 }: Props) {
   const outer = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!captureRef) return;
+    captureRef.current = () => canvas.current?.toDataURL("image/png") ?? null;
+    return () => {
+      captureRef.current = null;
+    };
+  }, [captureRef]);
   const textLayer = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<{
     doc: PDFDocumentProxy;
@@ -343,6 +356,20 @@ export default function PdfReader({
           }}
         >
           Save highlight
+        </button>}
+        {path !== undefined && onNote && <button
+          className={`${button} border-accent`}
+          disabled={!selection}
+          title="Append the selected text with its page number to the PDF's .notes.md"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            if (selection) {
+              onNote(selection);
+              window.getSelection()?.removeAllRanges();
+            }
+          }}
+        >
+          Add to notes
         </button>}
         {path === undefined && workbenchVisible.agent && <button
           className={button}

@@ -40,6 +40,9 @@ interface AssistantState {
   editorRunning: boolean;
   editorEndedAt: number;
   terminal: TerminalRequest | null;
+  /** Pre-filled text for the Composer (e.g. from "Fix Cell with Agent"). Cleared after send. */
+  draft: string;
+  setDraft: (text: string) => void;
   setMode: (mode: AssistantMode) => void;
   setTab: (tab: AssistantTab) => void;
   toggleSource: (path: string) => void;
@@ -85,6 +88,8 @@ export const useAssistant = create<AssistantState>((set, get) => ({
   editorRunning: false,
   editorEndedAt: 0,
   terminal: null,
+  draft: "",
+  setDraft: (draft) => set({ draft }),
   setMode: (mode) => set({ mode }),
   setTab: (tab) => set({ tab }),
   toggleSource: (path) => set((s) => ({ selected: s.selected.includes(path) ? s.selected.filter((p) => p !== path) : [...s.selected, path] })),
@@ -176,5 +181,5 @@ export const useAssistant = create<AssistantState>((set, get) => ({
       reportError(e);
     }
   },
-  reset: () => set({ status: null, turns: [], selected: [], conversationId: null, live: null, pid: null, editorRunning: false, terminal: null }),
+  reset: () => set({ status: null, turns: [], selected: [], conversationId: null, live: null, pid: null, editorRunning: false, terminal: null, draft: "" }),
 }));

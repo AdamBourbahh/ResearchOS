@@ -1,0 +1,26 @@
+[package]
+name = "core-notebooks"
+description = "ALL-IN-ONE executable Jupyter notebooks: lossless nbformat editing, ipykernel over the Jupyter wire protocol with a bundled stdio fallback, Python environment discovery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-domain = { path = "../core-domain" }
+jupyter-protocol = "2.0.4"
+jupyter-zmq-client = "3.0.1"
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { version = "1.54", default-features = false, features = ["rt", "sync", "process", "time", "macros", "io-util"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

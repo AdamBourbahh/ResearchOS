@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SheetFile } from "../../bindings/SheetFile";
 import { SheetView } from "./SheetView";
 
-const ipc = vi.hoisted(() => ({ openSheet: vi.fn(), sheetPage: vi.fn(), saveSheet: vi.fn(), sheetChart: vi.fn() }));
+const ipc = vi.hoisted(() => ({ openSheet: vi.fn(), sheetPage: vi.fn(), saveSheet: vi.fn(), sheetChart: vi.fn(), exportSheetParquet: vi.fn() }));
 vi.mock("../../ipc/data", () => ipc);
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
@@ -36,9 +36,20 @@ describe("CSV workbench", () => {
 
   afterEach(() => { vi.useRealTimers(); });
 
+  it("exports the open table as Parquet next to it", async () => {
+    ipc.exportSheetParquet.mockResolvedValue("experiments/measurements.parquet");
+    render(<SheetView />);
+    fireEvent.click(screen.getByRole("button", { name: "Open CSV or Parquet…" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Export Parquet" }));
+    await settle();
+    expect(ipc.exportSheetParquet).toHaveBeenCalledWith(file);
+    expect(screen.getByRole("status")).toHaveTextContent("Parquet saved to experiments/measurements.parquet.");
+  });
+
   it("uses the source row number, preserves the raw formula and refreshes after saving", async () => {
     render(<SheetView />);
-    fireEvent.click(screen.getByRole("button", { name: "Open CSV…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open CSV or Parquet…" }));
     await settle();
     const formula = screen.getByRole("button", { name: "Edit cell C2" });
     expect(formula).toHaveTextContent("21");
@@ -55,7 +66,7 @@ describe("CSV workbench", () => {
 
   it("advances using the actual page length and resets the offset when filtering", async () => {
     render(<SheetView />);
-    fireEvent.click(screen.getByRole("button", { name: "Open CSV…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open CSV or Parquet…" }));
     await settle();
     expect(screen.getByRole("button", { name: "Edit cell A2" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { NoteViews } from "../data/NoteViews";
+import { usePanes } from "../../stores/panes";
 import { canSync } from "../../lib/notebooklm";
 import { useNotebookLm } from "../../stores/notebooklm";
 import type { FileEntry } from "../../bindings/FileEntry";
@@ -44,6 +46,7 @@ export default function FilesPane() {
   const tags = useFiles((s) => s.tags);
   const showHidden = useFiles((s) => s.showHidden);
   const rootLabel = useWorkspace((s) => s.current?.config.name ?? "Workspace");
+  const leafId = usePanes((s) => s.focusedId);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -151,6 +154,8 @@ export default function FilesPane() {
               <div role="group" aria-label="View" className="flex gap-px">
                 <button type="button" data-testid="files-view-list" aria-label="List view" title="List view" aria-pressed={view === "list"} className={`${btn} grid size-6 place-items-center p-0 ${toggleBtn}`} onClick={() => useFiles.getState().setView("list")}><ListIcon /></button>
                 <button type="button" data-testid="files-view-grid" aria-label="Grid view" title="Grid view" aria-pressed={view === "grid"} className={`${btn} grid size-6 place-items-center p-0 ${toggleBtn}`} onClick={() => useFiles.getState().setView("grid")}><GridIcon /></button>
+                <button type="button" data-testid="files-view-table" title="This folder's notes as a filterable table (front matter fields)" aria-pressed={view === "table"} className={`${btn} ${toggleBtn}`} onClick={() => useFiles.getState().setView("table")}>Table</button>
+                <button type="button" data-testid="files-view-board" title="This folder's notes as a Kanban board (grouped by a front matter field)" aria-pressed={view === "board"} className={`${btn} ${toggleBtn}`} onClick={() => useFiles.getState().setView("board")}>Kanban</button>
               </div>
               <button type="button" data-testid="files-filter-toggle" aria-pressed={filtersOpen} className={`${btn} ${toggleBtn}`} onClick={() => setFiltersOpen((o) => !o)}>
                 Filter{activeFilters > 0 && <span className={`${mono} ml-1 text-accent`}>{activeFilters}</span>}
@@ -186,6 +191,11 @@ export default function FilesPane() {
             {treeOpen && (
               <div data-testid="files-tree" className="hidden w-52 shrink-0 border-r border-line bg-surface sm:block"><FolderTree rootLabel={rootLabel} /></div>
             )}
+            {view === "table" || view === "board" ? (
+              <div data-testid="files-note-view" className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <NoteViews key={view} leafId={leafId ?? ""} folder={folder ?? ""} initialView={view === "board" ? "Board" : "Table"} />
+              </div>
+            ) : (
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               <FileList onContextMenu={openMenu} onAction={act} />
               {entries.length === 0 && (
@@ -201,6 +211,7 @@ export default function FilesPane() {
                 {loading && entries.length > 0 && <span>Loading…</span>}
               </div>
             </div>
+            )}
             {previewOpen && (
               <div data-testid="files-preview" className="hidden w-[22rem] shrink-0 md:block"><PreviewPanel entry={single} count={targets.length} totalSize={totalSize} /></div>
             )}

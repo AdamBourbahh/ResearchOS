@@ -11,6 +11,8 @@ const ipc = vi.hoisted(() => ({
 vi.mock("../../ipc/files", () => ipc);
 vi.mock("../../ipc/notes", () => ({ noteRead: vi.fn(), notesList: vi.fn() }));
 vi.mock("../../ipc/planner", () => ({}));
+const data = vi.hoisted(() => ({ queryNoteViews: vi.fn() }));
+vi.mock("../../ipc/data", () => data);
 vi.mock("../literature/PdfReader", () => ({ default: ({ path }: { path?: string }) => <div data-testid="pdf-reader">{path}</div> }));
 vi.mock("../../ipc/workspace", () => ({ workspaceList: vi.fn(), workspaceCurrent: vi.fn(), workspaceEvents: vi.fn(), indexStatus: vi.fn(), workspaceCreate: vi.fn(), workspaceOpen: vi.fn(), workspaceForget: vi.fn(), pickFolder: vi.fn(), commandsRegister: vi.fn(), appReady: vi.fn() }));
 vi.mock("@tanstack/react-virtual", () => ({
@@ -41,6 +43,7 @@ const listbox = () => screen.getByTestId("files-list");
 const row = (name: string) => screen.getAllByTestId("file-row").find((r) => r.dataset.path === name) as HTMLElement;
 
 beforeEach(() => {
+  useFiles.getState().setView("list");
   Object.values(ipc).forEach((f) => f.mockReset());
   ipc.filesList.mockImplementation(async (q: { kinds: string[]; folder: string | null }) => (q.kinds.includes("folder") ? ROOT.filter((e) => e.kind === "folder") : ROOT));
   ipc.filesPreview.mockImplementation(async (p: string) => PREVIEWS[p] ?? { type: "unsupported", kind: "other" });
@@ -61,6 +64,21 @@ async function open() {
 }
 
 describe("Files pane", () => {
+  it("shows the folder's notes as a table or a Kanban board by front matter", async () => {
+    data.queryNoteViews.mockResolvedValue({
+      fields: ["status"], total: 1,
+      rows: [{ id: "lectures/w3", title: "Week 3", path: "lectures/w3.md", fields: { status: "todo" } }],
+    });
+    useFiles.setState({ folder: "lectures" });
+    render(<FilesPane />);
+    fireEvent.click(await screen.findByTestId("files-view-table"));
+    await waitFor(() => expect(data.queryNoteViews).toHaveBeenCalledWith(expect.objectContaining({ folder: "lectures" })));
+    await waitFor(() => expect(screen.getByText("Week 3")).toBeInTheDocument(), { timeout: 5000 });
+    expect(screen.queryByRole("combobox", { name: "Notes folder" })).toBeNull();
+    fireEvent.click(screen.getByTestId("files-view-board"));
+    await waitFor(() => expect(data.queryNoteViews).toHaveBeenLastCalledWith(expect.objectContaining({ folder: "lectures", sortField: "status" })));
+  });
+
   it("lists the workspace root with kind, size and tabular modified date", async () => {
     await open();
     expect(screen.getAllByTestId("file-row")).toHaveLength(5);

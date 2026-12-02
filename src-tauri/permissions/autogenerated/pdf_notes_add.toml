@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pdf-notes-add"
+description = "Enables the pdf_notes_add command without any pre-configured scope."
+commands.allow = ["pdf_notes_add"]
+
+[[permission]]
+identifier = "deny-pdf-notes-add"
+description = "Denies the pdf_notes_add command without any pre-configured scope."
+commands.deny = ["pdf_notes_add"]

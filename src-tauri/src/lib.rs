@@ -3,6 +3,7 @@
 
 mod agents;
 mod assistant;
+mod binder;
 mod commands;
 mod data;
 mod file_protocol;
@@ -13,6 +14,7 @@ mod learning;
 mod library;
 mod literature;
 mod notebooklm;
+mod notebooks;
 mod planner;
 mod rename;
 mod state;
@@ -119,6 +121,7 @@ pub fn run() {
             library::workspace_move_to_library,
             data::note_view_query,
             data::sheet_chart,
+            data::sheet_export_parquet,
             data::sheet_open,
             data::sheet_page,
             data::sheet_save,
@@ -217,6 +220,9 @@ pub fn run() {
             assistant::assistant_record,
             assistant::assistant_run,
             assistant::assistant_status,
+            binder::pdf_notes_add,
+            binder::pdf_notes_open,
+            binder::pdf_page_image,
             notebooklm::nlm_bind,
             notebooklm::nlm_binding,
             notebooklm::nlm_health,
@@ -230,6 +236,15 @@ pub fn run() {
             notebooklm::nlm_studio_status,
             notebooklm::nlm_sync,
             notebooklm::nlm_sync_status,
+            notebooks::kernel_execute,
+            notebooks::kernel_interrupt,
+            notebooks::kernel_restart,
+            notebooks::kernel_shutdown,
+            notebooks::kernel_start,
+            notebooks::kernel_status,
+            notebooks::notebook_open,
+            notebooks::notebook_save,
+            notebooks::python_envs,
         ])
         .build(context);
     match result {
