@@ -17,6 +17,7 @@ pub mod learning;
 pub mod library;
 pub mod links;
 mod note_files;
+pub mod notebooklm;
 pub use note_files::{NoteFileOperation, NoteFileResult};
 pub mod literature;
 pub mod paper;
@@ -45,6 +46,11 @@ pub use links::{
     UnlinkedMention,
 };
 pub use literature::*;
+pub use notebooklm::{
+    ARTIFACTS_DIR, AgentKind, NOTEBOOKLM_BINDING_PATH, NlmAnswer, NlmCitation, NlmHealth,
+    NlmNotebook, NlmQuery, NlmSource, NlmUsage, NlmUsageWindow, NotebookBinding, SourceSyncState,
+    SourceSyncStatus, StudioArtifact, StudioKind, SyncFailure, SyncReport, SyncedSource,
+};
 pub use paper::{Author, Highlight, Paper, Rect};
 pub use refs::EntityRef;
 pub use search::{

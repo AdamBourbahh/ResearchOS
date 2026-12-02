@@ -140,7 +140,7 @@ describe("context menu and toolbar enablement", () => {
   });
 
   it("single file: open, default app, reveal, rename, move, copy, tags, trash", () => {
-    expect(menuFor([entry("a.pdf", "pdf")]).map((m) => m.id)).toEqual(["open", "openExternal", "reveal", "rename", "move", "copy", "tags", "trash"]);
+    expect(menuFor([entry("a.pdf", "pdf")]).map((m) => m.id)).toEqual(["open", "openExternal", "reveal", "rename", "syncNotebook", "move", "copy", "tags", "trash"]);
     expect(menuFor([entry("n.md", "note")])[0]?.label).toBe("Open as note");
   });
 

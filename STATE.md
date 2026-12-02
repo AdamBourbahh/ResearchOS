@@ -1,6 +1,6 @@
 # STATE - ALL-IN-ONE (codename ResearchOS)
 
-Phase **8 verified**; post-P8 **subject workspaces** implemented, awaiting review (2026-12-02)
+Phase **9 (Gemini Notebook bridge)** done; phases 10-12 in progress (2026-12-02, see HANDOFF.md)
 SQLite schema v9 (unchanged) | binary IPC v1
 
 ## Done
@@ -18,11 +18,13 @@ SQLite schema v9 (unchanged) | binary IPC v1
   rescan in the background after 30 s. Ctrl+K searches every workspace; `[[Subject:Note]]` and
   unique plain links cross workspaces (`note_locate`), backlinks and `[[` completion too.
   Graph pane: "This workspace" (default) or "Whole library", coloured by subject.
+- P9: `core-notebooklm` wraps `nlm` (login health, link/create notebook in
+  `.researchos/notebooklm.json`, SHA-256 source sync, grounded query, Studio artifacts) and
+  keeps `.researchos/agent_context/` extracts; Files sync badges; renew-login banner.
 
 ## Verification
 
-- Subject gate: fmt, Clippy -D warnings, Rust 736 and UI 446 tests, TypeScript, Vite build,
-  bindings regenerated. 6/6 feature criteria covered by Rust/Vitest tests.
+- Latest gate (P9): fmt, Clippy -D warnings, Rust 773 + UI 450 tests, tsc, Vite build, rg scan.
 - Linux run: Rust 1.100, GTK/WebKit `-dev` in `~/.local/tauri-sysroot` (`PKG_CONFIG_PATH`,
   `LIBRARY_PATH`); `tauri build`, perf-probe and CDP E2E not run (Windows/WebView2 only).
 
@@ -35,6 +37,5 @@ SQLite schema v9 (unchanged) | binary IPC v1
 
 - Embeds `![[Subject:Note]]`, MCP tools, Lab, Literature and Study stay per workspace. Manual
   checks remain: native pickers, Recycle Bin contents, OS notification display.
-- Inbox is recognised by name and kind; the workspace DTO has no flag for it.
 
 ## Next after review: Phase 7 (Tauri mobile shell, touch layout, workspace rescans)

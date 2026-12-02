@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nlm-studio-status"
+description = "Enables the nlm_studio_status command without any pre-configured scope."
+commands.allow = ["nlm_studio_status"]
+
+[[permission]]
+identifier = "deny-nlm-studio-status"
+description = "Denies the nlm_studio_status command without any pre-configured scope."
+commands.deny = ["nlm_studio_status"]

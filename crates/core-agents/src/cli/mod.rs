@@ -19,7 +19,7 @@ pub use process::{CliProcesses, SpawnRequest, kill_tree};
 pub use stream::{StructuredParser, Utf8Carry};
 pub use templates::{
     CUSTOM_TEMPLATES_PATH, builtin_templates, find_template, list_templates, load_custom_templates,
-    mode_argv, resolve_program,
+    mode_argv, resolve_program, user_bin_dirs,
 };
 pub use trust::{TrustStore, template_digest};
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nlm-preferences"
+description = "Enables the nlm_preferences command without any pre-configured scope."
+commands.allow = ["nlm_preferences"]
+
+[[permission]]
+identifier = "deny-nlm-preferences"
+description = "Denies the nlm_preferences command without any pre-configured scope."
+commands.deny = ["nlm_preferences"]

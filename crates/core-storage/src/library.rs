@@ -17,6 +17,7 @@ use crate::{Result, StorageError};
 /// library (see `cache.rs`); these cover caches left by older versions and OS clutter.
 pub const STIGNORE: &str = "// Written by ALL-IN-ONE. Caches are per device and rebuilt on open.\n\
 (?d)**/.researchos/cache\n\
+(?d)**/.researchos/agent_context\n\
 (?d).DS_Store\n\
 (?d)Thumbs.db\n\
 (?d)desktop.ini\n";
@@ -28,8 +29,27 @@ pub const MAX_CONFLICTS: usize = 500;
 pub fn ensure_library(library: &Path) -> Result<()> {
     fs::create_dir_all(library)?;
     let ignore = library.join(".stignore");
-    if !ignore.exists() {
-        fs::write(ignore, STIGNORE)?;
+    match fs::read_to_string(&ignore) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => fs::write(ignore, STIGNORE)?,
+        Err(e) => return Err(e.into()),
+        // A file the user edited is kept; only rules added since it was written are appended.
+        Ok(current) => {
+            let missing: Vec<&str> = STIGNORE
+                .lines()
+                .filter(|l| l.starts_with("(?d)") && !current.lines().any(|c| c.trim() == *l))
+                .collect();
+            if !missing.is_empty() {
+                let mut next = current;
+                if !next.ends_with('\n') {
+                    next.push('\n');
+                }
+                for line in missing {
+                    next.push_str(line);
+                    next.push('\n');
+                }
+                fs::write(ignore, next)?;
+            }
+        }
     }
     Ok(())
 }
@@ -489,6 +509,20 @@ mod tests {
             move_into(&outer.join("lib"), &outer),
             Err(StorageError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn edited_stignore_files_only_get_missing_rules() {
+        let lib = tempfile::tempdir().expect("lib");
+        let ignore = lib.path().join(".stignore");
+        fs::write(&ignore, "// mine\n(?d)**/.researchos/cache\nsecret/\n").expect("w");
+        ensure_library(lib.path()).expect("ensure");
+        let text = fs::read_to_string(&ignore).expect("read");
+        assert!(text.starts_with("// mine\n(?d)**/.researchos/cache\nsecret/\n"));
+        assert_eq!(text.matches("(?d)**/.researchos/cache").count(), 1);
+        assert!(text.contains("(?d)**/.researchos/agent_context\n"));
+        ensure_library(lib.path()).expect("again");
+        assert_eq!(fs::read_to_string(&ignore).expect("read"), text);
     }
 
     #[test]

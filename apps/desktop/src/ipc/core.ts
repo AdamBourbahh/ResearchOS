@@ -3,7 +3,7 @@ import type { IpcError } from "../bindings/IpcError";
 import type { IpcErrorCode } from "../bindings/IpcErrorCode";
 
 const CODES: readonly IpcErrorCode[] = [
-  "invalidInput", "notFound", "conflict", "io", "parse", "storage", "network", "cancelled", "internal",
+  "invalidInput", "notFound", "conflict", "io", "parse", "storage", "network", "cancelled", "internal", "authExpired",
 ];
 
 export function isIpcError(e: unknown): e is IpcError {

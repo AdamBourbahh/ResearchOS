@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nlm-login"
+description = "Enables the nlm_login command without any pre-configured scope."
+commands.allow = ["nlm_login"]
+
+[[permission]]
+identifier = "deny-nlm-login"
+description = "Denies the nlm_login command without any pre-configured scope."
+commands.deny = ["nlm_login"]

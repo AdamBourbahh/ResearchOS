@@ -28,6 +28,8 @@ pub enum IpcErrorCode {
     Network,
     Cancelled,
     Internal,
+    /// An external service's saved login expired (e.g. the Gemini Notebook `nlm` login).
+    AuthExpired,
 }
 
 /// The only error type a `#[tauri::command]` may return.

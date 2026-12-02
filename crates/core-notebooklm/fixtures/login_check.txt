@@ -1,0 +1,5 @@
+Checking credentials for profile: default...
+✓ Authentication valid!
+  Profile: default
+  Notebooks found: 2
+  Account: student@example.com

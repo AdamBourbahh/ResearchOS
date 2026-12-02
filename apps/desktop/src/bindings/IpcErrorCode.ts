@@ -3,4 +3,4 @@
 /**
  * Stable machine-readable error category for the UI.
  */
-export type IpcErrorCode = "invalidInput" | "notFound" | "conflict" | "io" | "parse" | "storage" | "network" | "cancelled" | "internal";
+export type IpcErrorCode = "invalidInput" | "notFound" | "conflict" | "io" | "parse" | "storage" | "network" | "cancelled" | "internal" | "authExpired";

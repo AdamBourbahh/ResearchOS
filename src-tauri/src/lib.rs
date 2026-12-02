@@ -11,6 +11,7 @@ mod lab;
 mod learning;
 mod library;
 mod literature;
+mod notebooklm;
 mod planner;
 mod rename;
 mod state;
@@ -219,10 +220,32 @@ pub fn run() {
             files::inbox_discard,
             files::inbox_file_to,
             files::inbox_list,
+            notebooklm::nlm_bind,
+            notebooklm::nlm_binding,
+            notebooklm::nlm_health,
+            notebooklm::nlm_login,
+            notebooklm::nlm_notebooks,
+            notebooklm::nlm_preferences,
+            notebooklm::nlm_query,
+            notebooklm::nlm_sources,
+            notebooklm::nlm_studio_create,
+            notebooklm::nlm_studio_download,
+            notebooklm::nlm_studio_status,
+            notebooklm::nlm_sync,
+            notebooklm::nlm_sync_status,
         ])
-        .run(context);
-    if let Err(e) = result {
-        eprintln!("[all-in-one] fatal: {e}");
-        std::process::exit(1);
+        .build(context);
+    match result {
+        Ok(app) => app.run(|handle, event| {
+            if let tauri::RunEvent::Exit = event
+                && let Some(state) = handle.try_state::<Arc<state::AppState>>()
+            {
+                state.shutdown();
+            }
+        }),
+        Err(e) => {
+            eprintln!("[all-in-one] fatal: {e}");
+            std::process::exit(1);
+        }
     }
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nlm-query"
+description = "Enables the nlm_query command without any pre-configured scope."
+commands.allow = ["nlm_query"]
+
+[[permission]]
+identifier = "deny-nlm-query"
+description = "Denies the nlm_query command without any pre-configured scope."
+commands.deny = ["nlm_query"]

@@ -151,7 +151,7 @@ describe("Files pane", () => {
     await user.pointer({ keys: "[MouseRight]", target: row("readme.txt") });
     const menu = await screen.findByRole("menu", { name: "File actions" });
     expect(within(menu).getAllByRole("menuitem").map((m) => m.dataset.testid)).toEqual(
-      ["menu-open", "menu-openExternal", "menu-reveal", "menu-rename", "menu-move", "menu-copy", "menu-tags", "menu-trash"],
+      ["menu-open", "menu-openExternal", "menu-reveal", "menu-rename", "menu-syncNotebook", "menu-move", "menu-copy", "menu-tags", "menu-trash"],
     );
     await user.click(within(menu).getByTestId("menu-tags"));
     const tags = await screen.findByRole("dialog", { name: "Tags" });

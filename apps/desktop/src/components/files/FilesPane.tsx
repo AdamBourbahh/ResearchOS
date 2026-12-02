@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { canSync } from "../../lib/notebooklm";
+import { useNotebookLm } from "../../stores/notebooklm";
 import type { FileEntry } from "../../bindings/FileEntry";
 import { subscribeApp } from "../../lib/bus";
 import { openEntry, openExternal, revealInExplorer } from "../../lib/files/open";
@@ -97,6 +99,7 @@ export default function FilesPane() {
       case "openExternal": if (first) openExternal(first.path); break;
       case "reveal": if (first) revealInExplorer(first.path); break;
       case "up": void st.navigate(parentOf(st.folder ?? "")); break;
+      case "syncNotebook": void useNotebookLm.getState().sync(list.filter((e) => e.kind !== "folder" && canSync(e.path)).map((e) => e.path)); break;
     }
   };
 

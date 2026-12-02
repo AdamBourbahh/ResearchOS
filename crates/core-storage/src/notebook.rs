@@ -176,7 +176,8 @@ pub(crate) fn parse(text: &str) -> Result<FilePreview> {
     })
 }
 
-pub(crate) fn preview(path: &Path) -> Result<FilePreview> {
+/// Cells and saved outputs of the notebook at `path` (images as `data:` URLs, no HTML).
+pub fn preview(path: &Path) -> Result<FilePreview> {
     parse(&std::fs::read_to_string(path)?)
 }
 

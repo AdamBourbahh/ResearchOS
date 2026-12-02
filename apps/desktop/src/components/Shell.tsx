@@ -1,5 +1,7 @@
 import { useEffect } from "react";
+import { subscribeApp } from "../lib/bus";
 import { useInbox } from "../stores/inbox";
+import { useNotebookLm } from "../stores/notebooklm";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { useUi } from "../stores/ui";
 import { useWorkspace } from "../stores/workspace";
@@ -9,6 +11,7 @@ import { useFocusEngine } from "./planner/useFocusEngine";
 import { PaneTree } from "./PaneTree";
 import { StatusBar } from "./StatusBar";
 import { TopBar } from "./TopBar";
+import { AuthBanner } from "./notebooklm/AuthBanner";
 
 export function Shell() {
   useEffect(() => {
@@ -17,9 +20,26 @@ export function Shell() {
   const sidebar = useUi((s) => s.sidebarOpen);
   const root = useWorkspace((s) => s.current?.root);
   useFocusEngine();
+  useEffect(() => {
+    void useNotebookLm.getState().loadHealth();
+  }, []);
+  useEffect(() => {
+    const nlm = useNotebookLm.getState();
+    nlm.reset();
+    void nlm.loadBinding().then(() => useNotebookLm.getState().loadStatuses());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Sync badges follow edits on disk (hashes are recomputed only for changed files).
+    const off = subscribeApp((e) => {
+      if (e.type !== "index") return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void useNotebookLm.getState().loadStatuses(), 1500);
+    });
+    return () => { off(); clearTimeout(timer); };
+  }, [root]);
   return (
     <div className="flex h-full flex-col bg-bg">
       <TopBar />
+      <AuthBanner />
       <div className="flex min-h-0 flex-1">
         <Rail />
         <div className="min-h-0 min-w-0 flex-1">

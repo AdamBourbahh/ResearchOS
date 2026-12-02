@@ -170,7 +170,40 @@ pub fn load_custom_templates(root: &Path) -> Result<Vec<CliTemplate>, CliError> 
 /// workspace controls). On Windows `PATHEXT` shims (`.cmd`, `.bat`) are found, and `.ps1`
 /// is tried last because npm installs one next to each `.cmd`.
 pub fn resolve_program(program: &str) -> Option<PathBuf> {
-    resolve_in(program, std::env::var_os("PATH"))
+    resolve_in(program, search_path(std::env::var_os("PATH")))
+}
+
+/// Per-user binary folders that installers (`uv tool`, `pipx`, `npm -g`, cargo, Homebrew,
+/// snap) use but a desktop-launched app's PATH often lacks. Derived from the home folder.
+pub fn user_bin_dirs() -> Vec<PathBuf> {
+    let home =
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(home) = &home {
+        dirs.extend([".local/bin", ".cargo/bin", "bin", ".npm-global/bin"].map(|d| home.join(d)));
+    }
+    if cfg!(windows) {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            dirs.push(PathBuf::from(appdata).join("npm"));
+        }
+    } else {
+        dirs.extend(["/usr/local/bin", "/opt/homebrew/bin", "/snap/bin"].map(PathBuf::from));
+    }
+    dirs
+}
+
+/// The app's PATH followed by [`user_bin_dirs`] not already on it.
+fn search_path(path: Option<OsString>) -> Option<OsString> {
+    let mut dirs: Vec<PathBuf> = path
+        .as_ref()
+        .map(|p| std::env::split_paths(p).collect())
+        .unwrap_or_default();
+    for extra in user_bin_dirs() {
+        if !dirs.contains(&extra) {
+            dirs.push(extra);
+        }
+    }
+    std::env::join_paths(dirs).ok().or(path)
 }
 
 fn resolve_in(program: &str, path: Option<OsString>) -> Option<PathBuf> {

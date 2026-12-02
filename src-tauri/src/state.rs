@@ -37,6 +37,45 @@ impl EventSink {
     }
 }
 
+/// Keeps `.researchos/agent_context` current for one workspace on a background thread:
+/// a full rebuild when the workspace opens, then the files the watcher reports. The thread
+/// ends when the workspace closes (the sender is dropped).
+#[derive(Debug)]
+pub struct ContextWorker {
+    tx: std::sync::mpsc::Sender<Vec<String>>,
+}
+
+impl ContextWorker {
+    pub fn start(root: &Path) -> Result<Self, IpcError> {
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        let ctx = core_notebooklm::AgentContext::new(root);
+        std::thread::Builder::new()
+            .name("ros-agent-context".into())
+            .spawn(move || {
+                if let Err(e) = ctx.rebuild() {
+                    eprintln!("[agent-context] rebuild failed: {e}");
+                }
+                while let Ok(mut batch) = rx.recv() {
+                    while let Ok(more) = rx.try_recv() {
+                        batch.extend(more);
+                    }
+                    batch.sort_unstable();
+                    batch.dedup();
+                    if let Err(e) = ctx.refresh(&batch) {
+                        eprintln!("[agent-context] refresh failed: {e}");
+                    }
+                }
+            })
+            .map_err(|e| IpcError::new(IpcErrorCode::Internal, format!("agent context: {e}")))?;
+        Ok(Self { tx })
+    }
+
+    pub fn changed(&self, paths: Vec<String>) {
+        // A closed worker only means the workspace is closing.
+        let _ = self.tx.send(paths);
+    }
+}
+
 /// The currently open workspace with its index, lab, literature, agent hub and watchers.
 pub struct Active {
     pub workspace: Workspace,
@@ -169,8 +208,10 @@ impl Active {
         let watcher_lit = Arc::clone(&literature);
         let watcher_agents = Arc::clone(&agents);
         let watcher_root = root.clone();
+        let context = ContextWorker::start(&root)?;
         let watcher = WorkspaceWatcher::start(&root, Arc::clone(&index), move |e| {
             if let IndexEvent::Changed { paths, .. } = &e {
+                context.changed(paths.clone());
                 if paths.iter().any(|path| {
                     let lower = path.to_ascii_lowercase();
                     matches!(lower.as_str(), "library" | "sota")
@@ -303,6 +344,16 @@ pub struct AppState {
     pub library: RwLock<PathBuf>,
     /// Indexes of the workspaces that are not open (library search, links and graph).
     pub library_indexes: core_storage::library_index::LibraryIndexes,
+    /// Gemini Notebook `nlm` processes and source hashes.
+    pub notebooklm: crate::notebooklm::NotebookLmState,
+}
+
+impl AppState {
+    /// Stop every child process the app still runs (called when the app exits).
+    pub fn shutdown(&self) {
+        self.notebooklm.children.kill_all();
+        self.active.write().take();
+    }
 }
 
 impl std::fmt::Debug for AppState {
@@ -350,6 +401,7 @@ impl AppState {
             boot: Mutex::new(None),
             inbox: std::sync::OnceLock::new(),
             library_indexes: core_storage::library_index::LibraryIndexes::new(),
+            notebooklm: crate::notebooklm::NotebookLmState::default(),
         }
     }
     #[cfg(test)]

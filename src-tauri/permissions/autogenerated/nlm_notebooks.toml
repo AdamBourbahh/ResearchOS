@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nlm-notebooks"
+description = "Enables the nlm_notebooks command without any pre-configured scope."
+commands.allow = ["nlm_notebooks"]
+
+[[permission]]
+identifier = "deny-nlm-notebooks"
+description = "Denies the nlm_notebooks command without any pre-configured scope."
+commands.deny = ["nlm_notebooks"]

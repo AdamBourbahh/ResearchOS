@@ -1,0 +1,29 @@
+[package]
+name = "core-notebooklm"
+description = "ALL-IN-ONE Gemini Notebook bridge: typed `nlm` CLI wrapper, workspace binding and source sync, and the `.researchos/agent_context` text extracts agents and NotebookLM read."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-domain = { path = "../core-domain" }
+core-parse = { path = "../core-parse", features = ["pdf"] }
+core-storage = { path = "../core-storage" }
+csv = "1.4"
+parking_lot.workspace = true
+parquet = { version = "60.2.0", default-features = false, features = ["arrow", "snap", "flate2-zlib-rs", "lz4", "zstd"] }
+arrow-cast = "60.2.0"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+tempfile.workspace = true
+thiserror.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

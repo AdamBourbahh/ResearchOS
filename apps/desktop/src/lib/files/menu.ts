@@ -1,8 +1,9 @@
 import type { FileEntry } from "../../bindings/FileEntry";
+import { canSync } from "../notebooklm";
 import type { Selection } from "./selection";
 
 /** Everything the Files pane can do to its selection; keys, toolbar and context menu all map onto these. */
-export type FileAction = "open" | "openExternal" | "reveal" | "rename" | "move" | "copy" | "tags" | "trash" | "newFolder" | "up";
+export type FileAction = "open" | "openExternal" | "reveal" | "rename" | "move" | "copy" | "tags" | "trash" | "newFolder" | "up" | "syncNotebook";
 
 export interface MenuSpec { id: FileAction; label: string; shortcut?: string; danger?: boolean }
 
@@ -14,6 +15,7 @@ export function menuFor(targets: readonly FileEntry[]): MenuSpec[] {
   const first = targets[0];
   if (!first) return [{ id: "newFolder", label: "New folder", shortcut: "F7" }];
   const common: MenuSpec[] = [
+    ...(targets.some((t) => t.kind !== "folder" && canSync(t.path)) ? [{ id: "syncNotebook", label: "Sync to Gemini Notebook" } satisfies MenuSpec] : []),
     { id: "move", label: "Move to…", shortcut: "F6" },
     { id: "copy", label: "Copy to…", shortcut: "F5" },
     { id: "tags", label: "Tags…", shortcut: "T" },
@@ -43,5 +45,6 @@ export function enabledFor(action: FileAction, targets: readonly FileEntry[]): b
     case "copy":
     case "tags":
     case "trash": return targets.length > 0;
+    case "syncNotebook": return targets.some((t) => t.kind !== "folder" && canSync(t.path));
   }
 }

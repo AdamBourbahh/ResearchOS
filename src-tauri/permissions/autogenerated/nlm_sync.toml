@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nlm-sync"
+description = "Enables the nlm_sync command without any pre-configured scope."
+commands.allow = ["nlm_sync"]
+
+[[permission]]
+identifier = "deny-nlm-sync"
+description = "Denies the nlm_sync command without any pre-configured scope."
+commands.deny = ["nlm_sync"]

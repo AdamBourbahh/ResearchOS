@@ -5,7 +5,9 @@ import { dateTime } from "../../lib/format";
 import type { FileAction } from "../../lib/files/menu";
 import { openEntry } from "../../lib/files/open";
 import { formatBytes } from "../../lib/files/preview";
+import { SYNC_DOT, SYNC_LABEL } from "../../lib/notebooklm";
 import { useFiles } from "../../stores/files";
+import { useNotebookLm } from "../../stores/notebooklm";
 import { Chip, mono } from "../planner/ui";
 import { KindIcon } from "./KindIcon";
 import { dragLabel, useRowDrag } from "./useRowDrag";
@@ -27,6 +29,7 @@ export function FileList({ onContextMenu, onAction }: ListActions) {
   const entries = useFiles((s) => s.entries);
   const view = useFiles((s) => s.view);
   const sel = useFiles((s) => s.sel);
+  const sync = useNotebookLm((s) => s.statuses);
   const scroll = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   const { drag, start, dragged } = useRowDrag();
@@ -104,7 +107,10 @@ export function FileList({ onContextMenu, onAction }: ListActions) {
       <div key={entry.path} {...common} title={entry.path}
         className={`grid ${COLS} h-full select-none items-center gap-2 px-3 text-sm ${DROP} ${ring} ${selected ? "bg-accent-dim text-fg" : "hover:bg-hover"}`}>
         <KindIcon kind={entry.kind} />
-        <span className="truncate">{entry.name}{isFolder && entry.children !== null && <span className={`${mono} ml-2 text-2xs text-faint`}>{entry.children}</span>}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate">{entry.name}{isFolder && entry.children !== null && <span className={`${mono} ml-2 text-2xs text-faint`}>{entry.children}</span>}</span>
+          {sync[entry.path] && <span role="img" aria-label={SYNC_LABEL[sync[entry.path]!]} title={SYNC_LABEL[sync[entry.path]!]} className={`size-1.5 shrink-0 rounded-full ${SYNC_DOT[sync[entry.path]!]}`} />}
+        </span>
         <span className={`${mono} text-right text-xs text-dim`}>{isFolder ? "" : formatBytes(entry.size)}</span>
         <span className={`${mono} text-xs text-dim`}>{dateTime(entry.modified)}</span>
         <span className="flex min-w-0 gap-1 overflow-hidden">{entry.tags.map((t) => <Chip key={t}>#{t}</Chip>)}</span>

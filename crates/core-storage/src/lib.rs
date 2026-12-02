@@ -40,6 +40,7 @@ pub mod workspace;
 pub use error::StorageError;
 pub use inbox::Inbox;
 pub use index::Index;
+pub use notebook::preview as notebook_preview;
 pub use registry::Registry;
 pub use study::CardLocator;
 pub use watcher::WorkspaceWatcher;

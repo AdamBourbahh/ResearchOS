@@ -1,0 +1,19 @@
+{
+  "answer": "The speed of sound in air is **about 343 m/s** [1].\n\n🌊 We could explore how this connects to the wave equation covered in your notes if you'd like to dive into the mathematical details.",
+  "question": "What is the speed of sound in air?",
+  "conversation_id": "f360db6e-5e8f-4e4c-963b-b7ce0ec3dcd6",
+  "sources_used": [
+    "2cab3ac7-b8b9-48c4-9f4d-cf9539116822"
+  ],
+  "citations": {
+    "1": "2cab3ac7-b8b9-48c4-9f4d-cf9539116822"
+  },
+  "references": [
+    {
+      "source_id": "2cab3ac7-b8b9-48c4-9f4d-cf9539116822",
+      "citation_number": 1,
+      "chunk_id": "229ec671-8771-47fd-aee1-a743ad9297e6",
+      "cited_text": "Waves A wave equation: u_tt = c^2 u_xx. The speed of sound in air is about 343 m/s."
+    }
+  ]
+}

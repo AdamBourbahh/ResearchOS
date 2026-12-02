@@ -26,9 +26,20 @@ export const useToasts = create<ToastState>((set, get) => ({
   dismiss: (id) => set({ toasts: get().toasts.filter((x) => x.id !== id) }),
 }));
 
+let onAuthExpired: (() => void) | null = null;
+
+/** Who shows the "renew login" banner instead of an error toast for `authExpired` errors. */
+export function setAuthExpiredHandler(handler: (() => void) | null): void {
+  onAuthExpired = handler;
+}
+
 export function reportError(e: unknown): void {
   const err = toIpcError(e);
   if (err.code === "cancelled") return;
+  if (err.code === "authExpired" && onAuthExpired) {
+    onAuthExpired();
+    return;
+  }
   useToasts.getState().push({ tone: "error", message: err.message, code: err.code });
 }
 

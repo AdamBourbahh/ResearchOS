@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nlm-sources"
+description = "Enables the nlm_sources command without any pre-configured scope."
+commands.allow = ["nlm_sources"]
+
+[[permission]]
+identifier = "deny-nlm-sources"
+description = "Denies the nlm_sources command without any pre-configured scope."
+commands.deny = ["nlm_sources"]
