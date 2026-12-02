@@ -27,7 +27,33 @@ export type PaneContent =
   | { kind: "cli"; templateId: string | null }
   /** Any non-note workspace file (image, PDF, media, archive, text...) in the file viewer. */
   | { kind: "file"; path: string; fileKind: FileKind; page?: number };
-export interface PaneLeaf { type: "leaf"; id: string; content: PaneContent | null }
+export interface PaneLeaf {
+  type: "leaf";
+  id: string;
+  content: PaneContent | null;
+  /** Earlier destinations of this pane, most recent last (see `goBack`). */
+  back?: PaneContent[];
+}
+
+/** Destinations kept per pane. */
+export const BACK_LIMIT = 20;
+
+/** Whether two contents are the same destination (view details such as a graph's depth or
+ * the import form being open do not count). */
+export function sameDestination(a: PaneContent, b: PaneContent): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "note": return a.id === (b as typeof a).id;
+    case "file": return a.path === (b as typeof a).path;
+    case "literature": {
+      const v = a.view;
+      const w = (b as typeof a).view;
+      if (v.type !== w.type) return false;
+      return v.type === "paper" ? v.key === (w as typeof v).key : v.type === "sota" ? v.id === (w as typeof v).id : true;
+    }
+    default: return true;
+  }
+}
 export interface PaneSplit { type: "split"; id: string; dir: SplitDir; a: PaneNode; b: PaneNode }
 export type PaneNode = PaneLeaf | PaneSplit;
 export interface PaneState {
@@ -140,8 +166,36 @@ export function focusNext(state: PaneState): PaneState {
   return next ? track({ ...state, focusedId: next.id }) : state;
 }
 
+/** Show `content` in a leaf; the previous destination goes onto the leaf's back stack. */
 function setContent(state: PaneState, leafId: string, content: PaneContent | null): PaneState {
+  return {
+    ...state,
+    root: mapNode(state.root, (n) => {
+      if (n.id !== leafId || n.type !== "leaf") return null;
+      const prev = n.content;
+      const moved = prev !== null && content !== null && !sameDestination(prev, content);
+      const back = moved ? [...(n.back ?? []), prev].slice(-BACK_LIMIT) : n.back;
+      return back ? { ...n, content, back } : { ...n, content };
+    }),
+  };
+}
+
+/** Replace a leaf's content in place, keeping its history (view refinements). */
+function refineContent(state: PaneState, leafId: string, content: PaneContent): PaneState {
   return { ...state, root: mapNode(state.root, (n) => (n.id === leafId && n.type === "leaf" ? { ...n, content } : null)) };
+}
+
+/** Return a pane to its previous destination; no-op when it has none. */
+export function goBack(state: PaneState, leafId: string): PaneState {
+  const leaf = findLeaf(state, leafId);
+  const prev = leaf?.back?.at(-1);
+  if (!leaf || !prev) return state;
+  const back = leaf.back!.slice(0, -1);
+  return track({
+    ...state,
+    root: mapNode(state.root, (n) => (n.id === leafId && n.type === "leaf" ? { ...n, content: prev, back } : null)),
+    focusedId: leafId,
+  });
 }
 
 export function openLiterature(state: PaneState, view: LiteratureView): PaneState {
@@ -152,7 +206,7 @@ export function openLiterature(state: PaneState, view: LiteratureView): PaneStat
     return { ...setContent(state, target, { kind: "literature", view }), focusedId: target };
   }
   const split = splitFocused(state, "row");
-  return setContent(split, split.focusedId, { kind: "literature", view });
+  return refineContent(split, split.focusedId, { kind: "literature", view });
 }
 
 export function openLab(state: PaneState, tab: "runs" | "hypotheses", selected: string | null = null): PaneState {
@@ -208,7 +262,7 @@ function openBeside(state: PaneState, content: PaneContent): PaneState {
     return track(setContent(state, state.focusedId, content));
   }
   const split = splitFocused(state, "row");
-  return track(setContent(split, split.focusedId, content));
+  return track(refineContent(split, split.focusedId, content));
 }
 
 export function openNoteInFocused(state: PaneState, noteId: string | null): PaneState {
@@ -230,7 +284,7 @@ export function openNoteBeside(state: PaneState, noteId: string, fromLeafId: str
 export function setGraphScope(state: PaneState, leafId: string, scope: GraphScope): PaneState {
   const leaf = findLeaf(state, leafId);
   if (leaf?.content?.kind !== "graph") return state;
-  return setContent(state, leafId, { kind: "graph", scope });
+  return refineContent(state, leafId, { kind: "graph", scope });
 }
 
 /**

@@ -37,11 +37,20 @@ export function resolveCommand(e: KeyEventLike, bindings: readonly Binding[] = B
   return bindings.find((b) => matchCombo(e, b.combo))?.commandId ?? null;
 }
 
+/** Commands whose shortcut is also a text-editing key (Alt+Left moves by word): not run while
+ * typing in an input, textarea or the editor. */
+const TEXT_KEYS = new Set(["pane.back"]);
+
+function inEditable(target: EventTarget | null): boolean {
+  const el = target instanceof Element ? target : null;
+  return !!el?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']");
+}
+
 /** Wire the one global keymap; returns the cleanup. */
 export function installKeymap(target: Window, run: (commandId: string) => void): () => void {
   const onKey = (e: KeyboardEvent) => {
     const id = resolveCommand(e);
-    if (!id) return;
+    if (!id || (TEXT_KEYS.has(id) && inEditable(e.target))) return;
     e.preventDefault();
     run(id);
   };
@@ -51,5 +60,6 @@ export function installKeymap(target: Window, run: (commandId: string) => void):
 
 export function formatShortcut(spec: string): string {
   const mac = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
-  return mac ? spec.replace(/Ctrl/g, "\u2318").replace(/Shift/g, "\u21E7").replace(/\+/g, "") : spec;
+  const arrows = spec.replace(/ArrowLeft/g, "\u2190").replace(/ArrowRight/g, "\u2192");
+  return mac ? arrows.replace(/Ctrl/g, "\u2318").replace(/Shift/g, "\u21E7").replace(/Alt/g, "\u2325").replace(/\+/g, "") : arrows;
 }

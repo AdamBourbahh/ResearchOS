@@ -45,6 +45,7 @@ const commandDefinitions: readonly CommandDef[] = [
   { id: "pane.splitRight", title: "Split pane right", shortcut: "Ctrl+\\", keywords: ["split", "pane", "vertical", "side"] },
   { id: "pane.splitDown", title: "Split pane down", shortcut: "Ctrl+Shift+\\", keywords: ["split", "pane", "horizontal", "below"] },
   { id: "pane.close", title: "Close pane", shortcut: "Ctrl+W", keywords: ["close", "pane", "remove"] },
+  { id: "pane.back", title: "Go back in this pane", shortcut: "Alt+ArrowLeft", keywords: ["back", "previous", "return", "history", "atrás", "volver"] },
   { id: "pane.focusNext", title: "Focus next pane", shortcut: "Ctrl+]", keywords: ["focus", "pane", "cycle", "next"] },
   { id: "note.toggleReading", title: "Toggle reading view (rendered Markdown)", shortcut: "Ctrl+Shift+M", keywords: ["preview", "render", "markdown", "read", "reading", "view"] },
   { id: "pane.toggleBacklinks", title: "Toggle backlinks panel", shortcut: "Ctrl+Shift+B", keywords: ["backlinks", "links", "mentions", "linked", "unlinked"] },

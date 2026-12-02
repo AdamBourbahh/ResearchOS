@@ -99,6 +99,10 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
       className="relative flex h-full min-h-0 min-w-0 flex-col bg-surface"
     >
       <header className="flex h-7 shrink-0 items-center gap-2 border-b border-line px-3 text-sm">
+        {(leaf.back?.length ?? 0) > 0 && (
+          <button type="button" aria-label="Go back" title={`Back (${formatShortcut("Alt+ArrowLeft")})`}
+            className={`${headBtn} -ml-1.5`} onClick={() => usePanes.getState().back(leaf.id)}>←</button>
+        )}
         <span className={`truncate ${focused ? "text-fg" : "text-dim"}`}>{title}</span>
         {note && <span className="truncate font-mono text-2xs text-faint">{note.path}</span>}
         {noteId && status !== "clean" && (

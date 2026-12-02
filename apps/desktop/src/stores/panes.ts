@@ -4,7 +4,7 @@ import type { GraphScope } from "../bindings/GraphScope";
 import type { NoteContent } from "../bindings/NoteContent";
 import { noteRead } from "../ipc/notes";
 import {
-  closePane, focusNext, focusPane, initialPaneState, openAgent, openCli, openFile, openGraph, openLab, openLiterature, openNoteBeside, openNoteInFocused, setGraphScope, type AgentTab, type LiteratureView,
+  closePane, focusNext, focusPane, goBack, initialPaneState, openAgent, openCli, openFile, openGraph, openLab, openLiterature, openNoteBeside, openNoteInFocused, setGraphScope, type AgentTab, type LiteratureView,
   leaves, openData, openPlanner, openStudy, remapNotePanes, splitFocused, type DataTab, type PaneState, type PlannerKind, type SplitDir, type StudyTab,
 } from "../lib/paneTree";
 import { reportError } from "./toast";
@@ -27,6 +27,8 @@ interface PanesState extends PaneState {
   close: (id?: string) => void;
   focus: (id: string) => void;
   focusNext: () => void;
+  /** Return a pane (default: the focused one) to what it showed before. */
+  back: (id?: string) => void;
   openNote: (noteId: string, at?: Reveal["at"]) => Promise<void>;
   /** Open a note we already hold (just created) without another read. */
   openLoaded: (content: NoteContent, at?: Reveal["at"]) => void;
@@ -63,6 +65,12 @@ export const usePanes = create<PanesState>((set, get) => ({
   close: (id) => set((s) => closePane(s, id ?? s.focusedId)),
   focus: (id) => set((s) => focusPane(s, id)),
   focusNext: () => set((s) => focusNext(s)),
+  back: (id) => {
+    set((s) => goBack(s, id ?? s.focusedId));
+    const s = get();
+    const leaf = leaves(s.root).find((l) => l.id === s.focusedId);
+    if (leaf?.content?.kind === "note" && !s.contents[leaf.content.id]) void s.load(leaf.content.id);
+  },
   openNote: async (noteId, at) => {
     set((s) => ({ ...openNoteInFocused(s, noteId), reveal: reveal(noteId, at) }));
     await get().load(noteId);

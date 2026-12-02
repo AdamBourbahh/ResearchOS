@@ -110,6 +110,9 @@ export function runCommand(id: string): void {
     case "pane.close":
       if (hasWorkspace) panes.close();
       break;
+    case "pane.back":
+      if (hasWorkspace) panes.back();
+      break;
     case "pane.focusNext":
       if (hasWorkspace) panes.focusNext();
       break;

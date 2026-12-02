@@ -168,3 +168,35 @@ describe("file viewer pane", () => {
     expect(s.focusedId).toBe(leaves(s.root)[1]?.id);
   });
 });
+
+describe("pane back history", () => {
+  it("goes back to what the pane showed before, skipping view refinements", async () => {
+    const { initialPaneState, openNoteInFocused, openLiterature, openLab, goBack, setGraphScope, openGraph, leaves, BACK_LIMIT } = await import("./paneTree");
+    const lit = (st: ReturnType<typeof initialPaneState>) => leaves(st.root).find((l) => l.id === st.focusedId);
+    let s = openLiterature(openNoteInFocused(initialPaneState(), "notes/a"), { type: "library" });
+    expect(leaves(s.root)).toHaveLength(2);
+    expect(lit(s)?.back).toBeUndefined();
+    s = openLiterature(s, { type: "library", importing: true });
+    expect(lit(s)?.back).toBeUndefined();
+    s = openLiterature(s, { type: "paper", key: "k1" });
+    s = openLiterature(s, { type: "paper", key: "k2" });
+    s = goBack(s, s.focusedId);
+    expect(lit(s)?.content).toEqual({ kind: "literature", view: { type: "paper", key: "k1" } });
+    s = goBack(s, s.focusedId);
+    expect(lit(s)?.content).toEqual({ kind: "literature", view: { type: "library", importing: true } });
+    expect(goBack(s, s.focusedId)).toBe(s);
+
+    let one = openLab(initialPaneState(), "runs");
+    one = openNoteInFocused(one, "notes/b");
+    one = goBack(one, one.focusedId);
+    expect(leaves(one.root)[0]?.content).toMatchObject({ kind: "lab", tab: "runs" });
+
+    let g = openGraph(initialPaneState(), { type: "local", note: "a", depth: 1 });
+    g = setGraphScope(g, g.focusedId, { type: "local", note: "b", depth: 2 });
+    expect(leaves(g.root)[0]?.back).toBeUndefined();
+
+    let many = initialPaneState();
+    for (let i = 0; i < BACK_LIMIT + 5; i++) many = openNoteInFocused(many, `n${i}`);
+    expect(leaves(many.root)[0]?.back).toHaveLength(BACK_LIMIT);
+  });
+});

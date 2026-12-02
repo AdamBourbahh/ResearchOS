@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { COMMANDS } from "./commands";
 import { BINDINGS, matchCombo, parseCombo, resolveCommand, type KeyEventLike } from "./keymap";
 
@@ -55,4 +55,19 @@ describe("keymap", () => {
 
 it("binds Ctrl+Shift+A to the Agent Hub", () => {
   expect(resolveCommand(ev({ key: "A", ctrlKey: true, shiftKey: true }))).toBe("agent.open");
+});
+
+describe("text-editing shortcuts", () => {
+  it("Alt+Left goes back except while typing", async () => {
+    const { installKeymap } = await import("./keymap");
+    const run = vi.fn();
+    const off = installKeymap(window, run);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true }));
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true }));
+    off();
+    input.remove();
+    expect(run.mock.calls).toEqual([["pane.back"]]);
+  });
 });
