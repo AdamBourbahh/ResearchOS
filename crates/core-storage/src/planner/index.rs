@@ -138,7 +138,7 @@ fn parse_component(s: Option<String>) -> Option<Component> {
 /// another schema version, or visibly stale (the `planner/tasks` folder does not match the
 /// cached count and total mtime). Read-only; never creates or modifies the database.
 pub(crate) fn cached_tasks(root: &Path, workspace: &WorkspaceId) -> Option<Vec<PlannerTask>> {
-    let db = root.join(".researchos").join("cache").join("index.db");
+    let db = crate::cache::cache_dir(root).join("index.db");
     if !db.is_file() {
         return None;
     }

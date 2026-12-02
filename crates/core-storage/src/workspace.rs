@@ -84,7 +84,7 @@ pub fn create_workspace(root: &Path, name: &str, kind: WorkspaceKind) -> Result<
     }
     fs::create_dir_all(root)?;
     let meta_dir = root.join(".researchos");
-    fs::create_dir_all(meta_dir.join("cache"))?;
+    fs::create_dir_all(&meta_dir)?;
     fs::create_dir_all(root.join("notes"))?;
     fs::write(meta_dir.join(".gitignore"), "cache/\n")?;
     let config = WorkspaceConfig::new(name, kind);
@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(ws.config.kind, WorkspaceKind::Research);
         assert!(!ws.root.starts_with(r"\\?\"));
         assert!(root.join("notes").is_dir());
-        assert!(root.join(".researchos/cache").is_dir());
+        assert!(root.join(".researchos").is_dir());
         assert_eq!(
             fs::read_to_string(root.join(".researchos/.gitignore")).expect("gitignore"),
             "cache/\n"

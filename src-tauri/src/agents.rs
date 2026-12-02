@@ -605,12 +605,12 @@ fn keystore_err(e: core_agents::keystore::KeystoreError) -> IpcError {
 }
 
 const MCP_BIN_NAME: &str = if cfg!(windows) {
-    "researchos-mcp.exe"
+    "all-in-one-mcp.exe"
 } else {
-    "researchos-mcp"
+    "all-in-one-mcp"
 };
 
-/// Where the `researchos-mcp` binary is, given the directory of the running exe: only a
+/// Where the `all-in-one-mcp` binary is, given the directory of the running exe: only a
 /// sibling of the app exe is trusted. `probe_parent` (debug builds only) also looks one
 /// directory up, because `cargo test` binaries live in `target/debug/deps/`. There is no PATH
 /// lookup: anything on PATH or in a parent folder could be a planted binary that agents
@@ -629,7 +629,7 @@ fn find_mcp_exe_in(exe_dir: &Path, probe_parent: bool) -> Option<PathBuf> {
     None
 }
 
-/// The existing `researchos-mcp` binary: `RESEARCHOS_MCP_BIN` (test harness only), else the
+/// The existing `all-in-one-mcp` binary: `RESEARCHOS_MCP_BIN` (test harness only), else the
 /// sibling of the running exe.
 fn find_mcp_exe() -> Option<PathBuf> {
     if let Some(custom) = crate::state::harness_env("RESEARCHOS_MCP_BIN").filter(|s| !s.is_empty())
@@ -672,7 +672,7 @@ fn build_mcp_status(
     })
 }
 
-/// Writes `<app_data_dir>/mcp-configs/<ws_id>.json` when `researchos-mcp` exists so
+/// Writes `<app_data_dir>/mcp-configs/<ws_id>.json` when `all-in-one-mcp` exists so
 /// Claude Code CLI sessions receive `--mcp-config <path>`.
 fn prepare_cli_mcp_config(
     app_data_dir: &Path,

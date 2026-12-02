@@ -1,4 +1,4 @@
-# Real-app E2E: builds nothing; uses target/release/researchos.exe (build with `pnpm tauri build --no-bundle`).
+# Real-app E2E: builds nothing; uses target/release/all-in-one.exe (build with `pnpm tauri build --no-bundle`).
 # Usage: pwsh scripts/e2e/run.ps1   -> prints PASS/FAIL lines and the artifacts folder
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -10,7 +10,7 @@ $isolated = @{
   RESEARCHOS_APP_DATA_DIR = Join-Path $tmp "app-data"
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
 }
-$p = Start-Process (Join-Path $root "target/release/researchos.exe") -ArgumentList @("--test-harness", "`"$ws`"") -Environment $isolated -WindowStyle Hidden -PassThru
+$p = Start-Process (Join-Path $root "target/release/all-in-one.exe") -ArgumentList @("--test-harness", "`"$ws`"") -Environment $isolated -WindowStyle Hidden -PassThru
 try {
   Start-Sleep 4
   node "$PSScriptRoot/phase2.mjs" $shots $ws

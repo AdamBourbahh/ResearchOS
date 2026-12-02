@@ -138,7 +138,7 @@ fn initialize_negotiates_and_lists_read_tools() {
     let r = &init["result"];
     assert_eq!(r["protocolVersion"], "2025-06-18");
     assert_eq!(r["capabilities"]["tools"]["listChanged"], false);
-    assert_eq!(r["serverInfo"]["name"], "researchos");
+    assert_eq!(r["serverInfo"]["name"], "all-in-one");
     assert!(r["serverInfo"]["version"].is_string());
     s.notify("notifications/initialized");
     assert_eq!(s.request("ping", json!({}))["result"], json!({}));

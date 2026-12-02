@@ -6,6 +6,7 @@ import { notifySettingsGet, notifySettingsSet, notifyTest, plannerIcsExport } fr
 import { workbenchVisible } from "../../lib/workbenchVisibility";
 import { useTheme, type Theme } from "../../stores/theme";
 import { notify, reportError } from "../../stores/toast";
+import { LibraryPanel } from "../LibraryPanel";
 import { Segmented } from "../Segmented";
 import { ImportLockedIn } from "./ImportLockedIn";
 import { btn, btnPrimary, field, Loading } from "./ui";
@@ -40,6 +41,9 @@ export default function SettingsPane() {
   return (
     <div className="h-full overflow-auto px-5 py-4">
       <div className="max-w-2xl">
+        <Section title="Library & sync" hint="Every workspace and the Inbox live in this folder. Sync it with Syncthing, Nextcloud, Dropbox or Google Drive to have everything on all your devices.">
+          <LibraryPanel />
+        </Section>
         <Section title="Appearance">
           <Segmented label="Theme" options={THEMES} value={theme} onChange={(t) => useTheme.getState().set(t)} />
         </Section>

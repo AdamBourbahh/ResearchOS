@@ -1,4 +1,4 @@
-//! ResearchOS domain types.
+//! ALL-IN-ONE (codename ResearchOS) domain types.
 //!
 //! Pure data + invariants, no I/O. Every type crossing the IPC boundary derives `ts_rs::TS`
 //! and is exported to `apps/desktop/src/bindings/` by `cargo test -p core-domain`
@@ -14,6 +14,7 @@ pub mod hypothesis;
 pub mod ids;
 pub mod lab;
 pub mod learning;
+pub mod library;
 pub mod links;
 mod note_files;
 pub use note_files::{NoteFileOperation, NoteFileResult};
@@ -37,6 +38,7 @@ pub use hypothesis::{Hypothesis, HypothesisStatus, Variable, VariableRole};
 pub use ids::{CiteKey, HypothesisId, NoteId, RunId, SessionId, WorkspaceId};
 pub use lab::{BandMode, RunDiff, RunDifference, RunPage, RunQuery, SeriesRequest};
 pub use learning::*;
+pub use library::{DEFAULT_LIBRARY_DIR, LibraryInfo, SyncConflict, SyncTool};
 pub use links::{
     Backlink, CompletionItem, CompletionKind, CompletionQuery, GraphData, GraphEdge, GraphNode,
     GraphNodeKind, GraphScope, LinkKind, NoteCreate, NoteSaved, NoteWrite, UnlinkedMention,

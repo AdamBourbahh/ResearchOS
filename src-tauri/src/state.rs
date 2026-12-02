@@ -299,6 +299,8 @@ pub struct AppState {
     pub boot: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// Global Inbox workspace, created on first use (see files.rs).
     pub inbox: std::sync::OnceLock<Arc<core_storage::Inbox>>,
+    /// Folder holding every workspace and the Inbox (see library.rs).
+    pub library: RwLock<PathBuf>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -328,7 +330,15 @@ impl AppState {
         }
     }
     pub fn with_data_dir(registry: Registry, app_data_dir: PathBuf) -> Self {
+        // Unit tests never touch the real home folder.
+        let home = if cfg!(test) {
+            Some(app_data_dir.clone())
+        } else {
+            std::env::home_dir()
+        };
+        let library = crate::library::load_root(&app_data_dir, home.as_deref());
         Self {
+            library: RwLock::new(library),
             app_data_dir,
             keystore: default_keystore(),
             registry: Mutex::new(registry),

@@ -40,7 +40,7 @@ pnpm install; pnpm tauri build --no-bundle          # repo root; never plain car
 cargo run --release -p core-storage --example search_bench
 pwsh scripts/perf-probe.ps1 -Workspace <folder with notes> -Runs 7
 ```
-Kill leftover `researchos` processes first (a running exe blocks the rebuild).
+Kill leftover `all-in-one` processes first (a running exe blocks the rebuild).
 Report measured numbers against `docs/ARCHITECTURE.md` budgets, never estimates.
 
 ## 5. Acceptance criteria

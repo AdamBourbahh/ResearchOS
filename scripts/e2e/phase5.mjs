@@ -1,12 +1,12 @@
-// Real-app Phase 5 E2E over CDP against the packaged WebView2 binary + researchos-mcp stdio.
+// Real-app Phase 5 E2E over CDP against the packaged WebView2 binary + all-in-one-mcp stdio.
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 
 const [repo, ws, shots] = process.argv.slice(2);
-const appExe = join(repo, "target", "release", "researchos.exe");
-const mcpExe = join(repo, "target", "release", "researchos-mcp.exe");
+const appExe = join(repo, "target", "release", "all-in-one.exe");
+const mcpExe = join(repo, "target", "release", "all-in-one-mcp.exe");
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 1. Seed a realistic research workspace with an allowed note, a denied secret note, and a CLI probe.
@@ -681,7 +681,7 @@ try {
   check("Append-only ledger.jsonl written to .researchos/agents/", ledgerRaw.includes("claude-opus-5-5"));
   check("Sessions directory created", !!sessionsDir);
 
-  // Stage 3: Real researchos-mcp.exe stdio JSON-RPC verification.
+  // Stage 3: Real all-in-one-mcp.exe stdio JSON-RPC verification.
   await runMcpStdioSmoke();
 } finally {
   sseServer.close();

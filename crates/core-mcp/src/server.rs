@@ -85,7 +85,7 @@ impl Server {
         let lab = Lab::new(&root, Arc::clone(&index))?;
         let outcome = lab.scan(&[], &mut |_, _| {})?;
         for e in &outcome.errors {
-            eprintln!("researchos-mcp: lab scan: {e}");
+            eprintln!("all-in-one-mcp: lab scan: {e}");
         }
         // No `finish_initial_scan`: the server never runs the PDF/SOTA reconciliation
         // passes, it only reads files and the shared index.
@@ -197,7 +197,7 @@ impl Server {
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
                     "serverInfo": {"name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "ResearchOS workspace tools: notes, papers, SOTA tables, \
+                    "instructions": "ALL-IN-ONE workspace tools: notes, papers, SOTA tables, \
                         experiment runs and hypotheses. Note ids are workspace paths without .md."
                 }))
             }

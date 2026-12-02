@@ -27,7 +27,7 @@ use std::path::Path;
 use core_domain::{IpcError, IpcErrorCode, McpToolInfo, WorkspaceId};
 
 /// Server name reported in `initialize`.
-pub const SERVER_NAME: &str = "researchos";
+pub const SERVER_NAME: &str = "all-in-one";
 /// Protocol versions this server speaks, newest first.
 pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 /// Every tool result is capped to this many bytes (a truncation marker is appended).
@@ -100,18 +100,24 @@ pub fn tool_infos(
         .collect()
 }
 
-/// Command line that starts the stdio server for a workspace.
+/// Command line that starts the stdio server for a workspace. When this process keeps
+/// caches outside the workspaces (the desktop app), the server is pointed at the same place.
 pub fn server_command(exe: &Path, workspace_root: &Path, permissions: &Path) -> Vec<String> {
-    vec![
+    let mut argv = vec![
         exe.to_string_lossy().into_owned(),
         "--workspace".into(),
         workspace_root.to_string_lossy().into_owned(),
         "--permissions".into(),
         permissions.to_string_lossy().into_owned(),
-    ]
+    ];
+    if let Some(base) = core_storage::cache::cache_base() {
+        argv.push("--cache-base".into());
+        argv.push(base.to_string_lossy().into_owned());
+    }
+    argv
 }
 
-/// Ready-to-paste MCP client config: `{"mcpServers":{"researchos":{"command":..,"args":[..]}}}`.
+/// Ready-to-paste MCP client config: `{"mcpServers":{"all-in-one":{"command":..,"args":[..]}}}`.
 pub fn client_config_json(exe: &Path, workspace_root: &Path, permissions: &Path) -> String {
     let mut argv = server_command(exe, workspace_root, permissions);
     let command = argv.remove(0);
@@ -203,17 +209,17 @@ mod tests {
     #[test]
     fn client_config_shape() {
         let json = client_config_json(
-            Path::new("/app/researchos-mcp"),
+            Path::new("/app/all-in-one-mcp"),
             Path::new("/ws/thesis"),
             Path::new("/data/mcp-permissions.json"),
         );
         let v: serde_json::Value = serde_json::from_str(&json).expect("json");
         assert_eq!(
-            v["mcpServers"]["researchos"]["command"],
-            "/app/researchos-mcp"
+            v["mcpServers"]["all-in-one"]["command"],
+            "/app/all-in-one-mcp"
         );
         assert_eq!(
-            v["mcpServers"]["researchos"]["args"],
+            v["mcpServers"]["all-in-one"]["args"],
             serde_json::json!([
                 "--workspace",
                 "/ws/thesis",

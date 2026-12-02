@@ -54,6 +54,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "all-in-one"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "core-agents",
+ "core-domain",
+ "core-lab",
+ "core-learning",
+ "core-literature",
+ "core-mcp",
+ "core-planner",
+ "core-storage",
+ "dirs",
+ "iana-time-zone",
+ "parking_lot 0.13.0",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "toml 1.2.3+spec-1.1.0",
+ "zeroize",
+]
+
+[[package]]
 name = "alloc-no-stdlib"
 version = "2.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4663,34 +4692,6 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams",
  "web-sys",
-]
-
-[[package]]
-name = "researchos"
-version = "0.2.0"
-dependencies = [
- "chrono",
- "core-agents",
- "core-domain",
- "core-lab",
- "core-learning",
- "core-literature",
- "core-mcp",
- "core-planner",
- "core-storage",
- "iana-time-zone",
- "parking_lot 0.13.0",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-notification",
- "tempfile",
- "tokio",
- "tokio-util",
- "toml 1.2.3+spec-1.1.0",
- "zeroize",
 ]
 
 [[package]]

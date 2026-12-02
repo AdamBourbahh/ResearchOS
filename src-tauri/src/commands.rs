@@ -58,7 +58,7 @@ pub(crate) fn activate(state: &AppState, workspace: Workspace) -> Cmd<Workspace>
 #[tauri::command]
 pub fn app_ready() -> f64 {
     let ms = crate::ms_since_start();
-    eprintln!("[researchos] first paint reported after {ms:.1} ms");
+    eprintln!("[all-in-one] first paint reported after {ms:.1} ms");
     if std::env::var_os("RESEARCHOS_EXIT_AFTER_READY").is_some() {
         std::process::exit(0);
     }
@@ -67,7 +67,8 @@ pub fn app_ready() -> f64 {
 
 #[tauri::command]
 pub async fn workspace_list(state: AppStateRef<'_>) -> Cmd<Vec<WorkspaceSummary>> {
-    Ok(state.registry.lock().list())
+    let state = Arc::clone(&state);
+    blocking(move || Ok(crate::library::list_workspaces(&state))).await
 }
 
 #[tauri::command]
@@ -81,16 +82,21 @@ pub async fn workspace_current(state: AppStateRef<'_>) -> Cmd<Option<Workspace>>
 }
 
 #[tauri::command]
+/// Creates a workspace in `root`, or in a new folder of the library when `root` is `None`.
 pub async fn workspace_create(
     state: AppStateRef<'_>,
-    root: String,
+    root: Option<String>,
     name: String,
     kind: WorkspaceKind,
 ) -> Cmd<Workspace> {
-    let root = abs_root(&root)?;
+    let root = root.as_deref().map(abs_root).transpose()?;
     let state = Arc::clone(&state);
     blocking(move || {
         state.wait_boot();
+        let root = match root {
+            Some(root) => root,
+            None => crate::library::new_workspace_root(&state, &name)?,
+        };
         let ws = core_storage::create_workspace(&root, &name, kind)?;
         activate(&state, ws)
     })

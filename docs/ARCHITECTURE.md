@@ -21,7 +21,7 @@ crates/
   core-lab/      [P3]  memmap2 + rayon ingestion (CSV/JSONL/Parquet), LTTB, EMA, bands, binary encoder
   core-agents/   [P5]  AgentAdapter trait, SSE adapters, portable-pty CLI bridge, keystore, MCP
   core-learning/ [P6]  FSRS, concept DAG, LaTeX/.bib export, reproducibility capsule (git2 + zip)
-  core-mcp/      [P5]  stdio MCP server (researchos-mcp) with per-workspace permissions and denyPaths
+  core-mcp/      [P5]  stdio MCP server (all-in-one-mcp) with per-workspace permissions and denyPaths
   core-planner/  [P8]  pure planner logic: quick add (EN/ES), urgency groups, schedule, grades, focus, .ics, reminders, Locked-In backup model
 src-tauri/       [P1]  Tauri v2 app: commands (thin), AppState, capabilities/
 apps/desktop/    [P1]  React 19 + TS strict + Vite + Tailwind v4 + Zustand + TanStack Virtual

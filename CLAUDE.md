@@ -1,6 +1,9 @@
-# CLAUDE.md - ResearchOS
+# CLAUDE.md - ALL-IN-ONE (codename ResearchOS)
 
 Local-first Tauri v2 desktop app: Rust core does all compute/I/O, React UI only renders.
+Product name ALL-IN-ONE (identifier `app.allinone.desktop`, binaries `all-in-one` and
+`all-in-one-mcp`); crate names, the `.researchos/` workspace folder, `RESEARCHOS_*` env vars
+and the keyring service keep the codename on purpose (renaming them would orphan user data).
 Blueprint: `docs/ARCHITECTURE.md`. Binary protocol: `docs/ipc-binary.md`. Progress: `STATE.md`.
 
 ## Workflow rules
@@ -31,7 +34,7 @@ cargo test -p core-domain                         # bindings only -> apps/deskto
 pnpm -C apps/desktop tsc                          # UI type-check
 pnpm -C apps/desktop test --run                   # UI unit/component tests (Vitest)
 pnpm tauri dev                                    # run the app (repo root; starts Vite)
-pnpm tauri build --no-bundle                      # release exe -> target/release/researchos.exe
+pnpm tauri build --no-bundle                      # release exe -> target/release/all-in-one.exe
 cargo run --release -p core-storage --example search_bench   # search p50/p95/p99 on 50k notes
 pwsh scripts/perf-probe.ps1 -Workspace <folder>   # cold start + idle RAM on the release exe
 pwsh scripts/e2e/run.ps1                          # real-app E2E over CDP (editor, links, graph, byte-exact saves)
@@ -40,9 +43,9 @@ pwsh scripts/e2e/run.ps1                          # real-app E2E over CDP (edito
   insertText of a newline is read from the DOM and can merge lines - not real typing).
 - Editor rule: no `block: true` CodeMirror widgets (they caused DOM-read newline loss);
   render block-looking widgets inline with `display:block`.
-- Build the app ONLY through the Tauri CLI. Plain `cargo build -p researchos` lacks the
+- Build the app ONLY through the Tauri CLI. Plain `cargo build -p all-in-one` lacks the
   `custom-protocol` feature, so the exe loads the dev URL and never reports first paint.
-- `researchos.exe <folder>` opens that workspace at startup (off the main thread).
+- `all-in-one.exe <folder>` opens that workspace at startup (off the main thread).
 - `RESEARCHOS_TRACE_STARTUP=1` prints startup phase marks; `RESEARCHOS_EXIT_AFTER_READY=1`
   exits after first paint (used by perf-probe).
 - UI debugging in the real WebView2: launch with
@@ -67,6 +70,14 @@ pwsh scripts/e2e/run.ps1                          # real-app E2E over CDP (edito
 - User state that must survive a cache rebuild (FSRS reviews, cost ledger) lives in
   append-only `.researchos/**.jsonl`.
 
+## Library & sync invariants
+- Every workspace and the Inbox live directly in the library folder (`~/ALL-IN-ONE` by default,
+  `library.json` in app data). Sync is external (Syncthing/Nextcloud/Dropbox) on that folder.
+- Workspace caches live per device in `<app cache>/workspaces/<workspace id>/`
+  (`core_storage::cache::set_cache_base`, passed to the MCP server as `--cache-base`); never
+  put device-local state inside a workspace.
+- `rename.rs` moves `app.researchos.desktop` data dirs to the new identifier before startup.
+
 ## UX invariants
 Dark default + light; dense IDE look; `tabular-nums` monospace for metrics/tables;
 keyboard-first (everything reachable from Ctrl/Cmd+K); virtualized lists; Canvas/WebGL charts.
@@ -83,6 +94,6 @@ keyboard-first (everything reachable from Ctrl/Cmd+K); virtualized lists; Canvas
 - Needs `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
   libssl-dev patchelf file rpm`. `pnpm tauri build` merges `src-tauri/tauri.linux.conf.json`
   and writes `.deb`, `.rpm` and AppImage under `target/release/bundle/`, with
-  `researchos-mcp` installed next to `researchos` in `/usr/bin`.
+  `all-in-one-mcp` installed next to `all-in-one` in `/usr/bin`.
 - Pushing a `v*` tag runs `.github/workflows/release-linux.yml`, which attaches the three
   packages to the GitHub release.

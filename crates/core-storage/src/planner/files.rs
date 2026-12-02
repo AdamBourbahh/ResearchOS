@@ -120,7 +120,7 @@ pub fn save_subjects(root: &Path, subjects: Vec<Subject>) -> Result<Vec<Subject>
     sort_subjects(&mut clean);
     write_yaml(
         &planner_dir(root).join("subjects.yaml"),
-        "ResearchOS planner subjects",
+        "ALL-IN-ONE planner subjects",
         &SubjectsFile {
             subjects: clean.clone(),
         },
@@ -147,7 +147,7 @@ pub(crate) fn save_schedule(root: &Path, mut blocks: Vec<ScheduleBlock>) -> Resu
     sort_blocks(&mut blocks);
     write_yaml(
         &planner_dir(root).join("schedule.yaml"),
-        "ResearchOS weekly schedule",
+        "ALL-IN-ONE weekly schedule",
         &ScheduleFile { blocks },
     )
 }
@@ -213,7 +213,7 @@ pub(crate) fn save_grades(root: &Path, mut grades: Vec<Grade>) -> Result<()> {
     sort_grades(&mut grades);
     write_yaml(
         &planner_dir(root).join("grades.yaml"),
-        "ResearchOS grades",
+        "ALL-IN-ONE grades",
         &GradesFile { grades },
     )
 }
@@ -384,7 +384,7 @@ mod tests {
         );
         assert_eq!(get_subjects(dir.path()).unwrap(), saved);
         let text = fs::read_to_string(dir.path().join("planner/subjects.yaml")).unwrap();
-        assert!(text.starts_with("# ResearchOS planner subjects\nsubjects:\n"));
+        assert!(text.starts_with("# ALL-IN-ONE planner subjects\nsubjects:\n"));
         let mtime = fs::metadata(dir.path().join("planner/subjects.yaml"))
             .unwrap()
             .modified()

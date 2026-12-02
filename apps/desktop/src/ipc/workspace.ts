@@ -11,7 +11,8 @@ import { call, toIpcError } from "./core";
 
 export const workspaceList = () => call<WorkspaceSummary[]>("workspace_list");
 export const workspaceCurrent = () => call<Workspace | null>("workspace_current");
-export const workspaceCreate = (args: { root: string; name: string; kind: WorkspaceKind }) =>
+/** `root` null creates the workspace in a new folder of the library. */
+export const workspaceCreate = (args: { root: string | null; name: string; kind: WorkspaceKind }) =>
   call<Workspace>("workspace_create", args);
 export const workspaceOpen = (root: string) => call<Workspace>("workspace_open", { root });
 export const workspaceForget = (id: WorkspaceId) => call<boolean>("workspace_forget", { id });

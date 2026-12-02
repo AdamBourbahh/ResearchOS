@@ -21,7 +21,7 @@ pub fn build_client() -> Result<reqwest::Client, AgentError> {
     reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
-        .user_agent(concat!("ResearchOS/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("ALL-IN-ONE/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| AgentError::Network(e.without_url().to_string()))
 }

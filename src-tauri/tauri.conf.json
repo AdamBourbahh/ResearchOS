@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ResearchOS",
+  "productName": "ALL-IN-ONE",
   "version": "0.2.0",
-  "identifier": "app.researchos.desktop",
+  "identifier": "app.allinone.desktop",
   "build": {
     "devUrl": "http://localhost:5173",
     "frontendDist": "../apps/desktop/dist",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "ResearchOS",
+        "title": "ALL-IN-ONE",
         "width": 1440,
         "height": 900,
         "minWidth": 800,

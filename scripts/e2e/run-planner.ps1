@@ -1,4 +1,4 @@
-# Real-app E2E for the planner + filing phase (Phase 8). Uses target/release/researchos.exe
+# Real-app E2E for the planner + filing phase (Phase 8). Uses target/release/all-in-one.exe
 # (build with `pnpm tauri build --no-bundle`). Usage: pwsh scripts/e2e/run-planner.ps1
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -40,7 +40,7 @@ $isolated = @{
   RESEARCHOS_INBOX_DIR = $inbox
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
 }
-$app = Start-Process (Join-Path $repo "target/release/researchos.exe") -ArgumentList @('--test-harness', ('"' + $wsA + '"')) -Environment $isolated -WindowStyle Hidden -PassThru
+$app = Start-Process (Join-Path $repo "target/release/all-in-one.exe") -ArgumentList @('--test-harness', ('"' + $wsA + '"')) -Environment $isolated -WindowStyle Hidden -PassThru
 try {
   node "$PSScriptRoot/phase8.mjs" $wsA $wsB $tmp (Join-Path $PSScriptRoot "fixtures/lockedin-backup.json")
   if ($LASTEXITCODE -ne 0) { throw "Planner E2E failed. Artifacts: $tmp" }

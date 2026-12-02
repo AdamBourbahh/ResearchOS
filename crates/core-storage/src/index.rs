@@ -222,7 +222,7 @@ impl Index {
     /// Open (or create/rebuild) the cache for the workspace at `root`.
     pub fn open(root: &Path) -> Result<Self> {
         let root = canonical_path(root);
-        let cache_dir = root.join(".researchos").join("cache");
+        let cache_dir = crate::cache::cache_dir(&root);
         fs::create_dir_all(&cache_dir)?;
         let db = cache_dir.join("index.db");
         if db.exists() && !db_is_current(&db) {

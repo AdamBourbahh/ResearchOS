@@ -63,7 +63,7 @@ function Chooser() {
   return (
     <div className="p-4">
       <h3 className="mb-1 text-sm font-medium">Choose a CLI agent</h3>
-      <p className="mb-3 text-xs text-dim">Runs inside your workspace directory with the ResearchOS MCP server wired in.</p>
+      <p className="mb-3 text-xs text-dim">Runs inside your workspace directory with the ALL-IN-ONE MCP server wired in.</p>
       {loaded && templates.length === 0 && <p className="text-sm text-faint">No CLI templates are configured.</p>}
       <ul className="flex max-w-[56ch] flex-col gap-1.5">
         {templates.map((t) => (

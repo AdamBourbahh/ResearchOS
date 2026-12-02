@@ -87,22 +87,25 @@ fn contained(root: &Path, rel: &str) -> Result<PathBuf, IpcError> {
     Ok(full)
 }
 
-/// The global Inbox workspace (Documents/ResearchOS/Inbox), created on first use and
-/// registered so it shows up in the workspace switcher.
+/// The global Inbox workspace (`<library>/Inbox`), created on first use and registered so it
+/// shows up in the workspace switcher.
 fn inbox(app: &AppHandle, state: &AppState) -> Result<Arc<Inbox>, IpcError> {
     if let Some(inbox) = state.inbox.get() {
         return Ok(Arc::clone(inbox));
     }
     let base = match crate::state::harness_env("RESEARCHOS_INBOX_DIR").map(PathBuf::from) {
         Some(dir) if dir.is_absolute() => dir,
-        // Linux without XDG user dirs (minimal installs, some desktops) has no Documents dir.
-        _ => app
-            .path()
-            .document_dir()
-            .or_else(|_| app.path().home_dir().map(|home| home.join("Documents")))
-            .map_err(|e| IpcError::new(IpcErrorCode::Io, e.to_string()))?
-            .join("ResearchOS")
-            .join("Inbox"),
+        _ => {
+            // Where versions before the library kept it; Linux without XDG user dirs has
+            // no Documents dir, hence the fallback.
+            let legacy = app
+                .path()
+                .document_dir()
+                .or_else(|_| app.path().home_dir().map(|home| home.join("Documents")))
+                .ok()
+                .map(|docs| docs.join("ResearchOS").join("Inbox"));
+            crate::library::inbox_dir(state, legacy)?
+        }
     };
     let inbox = Arc::new(Inbox::open_or_create(&base)?);
     state.registry.lock().touch(inbox.workspace())?;
@@ -166,6 +169,20 @@ pub async fn files_duplicates(state: AppStateRef<'_>) -> Cmd<Vec<DuplicateGroup>
     blocking(move || Ok(index.find_duplicates()?)).await
 }
 
+/// Opens `folder` in the OS file manager.
+pub(crate) fn open_folder(folder: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let program = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let program = "xdg-open";
+    std::process::Command::new(program)
+        .arg(folder)
+        .spawn()
+        .map(|_| ())
+}
+
 /// Shows the file selected in Windows Explorer (or the containing folder elsewhere).
 #[tauri::command]
 pub async fn files_reveal(state: AppStateRef<'_>, path: String) -> Cmd<()> {
@@ -206,7 +223,7 @@ pub async fn files_open_external(state: AppStateRef<'_>, path: String) -> Cmd<()
             .to_ascii_lowercase();
         if ext.is_empty() || BLOCKED_EXTERNAL.contains(&ext.as_str()) {
             return Err(bad(format!(
-                "ResearchOS does not open .{ext} files directly; use Reveal in Explorer"
+                "ALL-IN-ONE does not open .{ext} files directly; use Reveal in Explorer"
             )));
         }
         #[cfg(windows)]

@@ -398,7 +398,7 @@ pub async fn notify_settings_set(
 pub async fn notify_test(app: AppHandle) -> Cmd<()> {
     app.notification()
         .builder()
-        .title("ResearchOS")
+        .title("ALL-IN-ONE")
         .body("Notifications are working.")
         .show()
         .map_err(|e| IpcError::new(IpcErrorCode::Internal, e.to_string()))
@@ -454,6 +454,6 @@ pub fn start_reminders(app: AppHandle) {
             }
         });
     if let Err(e) = spawned {
-        eprintln!("[researchos] reminders disabled: {e}");
+        eprintln!("[all-in-one] reminders disabled: {e}");
     }
 }

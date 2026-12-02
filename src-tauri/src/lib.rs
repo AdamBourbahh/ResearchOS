@@ -9,8 +9,10 @@ mod files;
 mod knowledge;
 mod lab;
 mod learning;
+mod library;
 mod literature;
 mod planner;
+mod rename;
 mod state;
 
 use std::sync::{Arc, OnceLock};
@@ -35,12 +37,14 @@ pub(crate) fn ms_since_start() -> f64 {
 pub(crate) fn trace(phase: &str) {
     static ON: OnceLock<bool> = OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("RESEARCHOS_TRACE_STARTUP").is_some()) {
-        eprintln!("[researchos] {phase} at {:.1} ms", ms_since_start());
+        eprintln!("[all-in-one] {phase} at {:.1} ms", ms_since_start());
     }
 }
 
 pub fn run() {
     trace("run");
+    let context = tauri::generate_context!();
+    rename::run(&context.config().identifier);
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -55,6 +59,13 @@ pub fn run() {
                     _ => app.path().app_data_dir()?,
                 };
             std::fs::create_dir_all(&dir)?;
+            // Caches stay on this device, outside the (synced) library; harness runs keep
+            // theirs next to their own app data.
+            let cache_base = match state::harness_env("RESEARCHOS_APP_DATA_DIR") {
+                Some(_) => dir.join("workspace-cache"),
+                None => app.path().app_cache_dir()?.join("workspaces"),
+            };
+            core_storage::cache::set_cache_base(cache_base);
             let registry = core_storage::Registry::load(&dir.join("registry.json"))?;
             let state = Arc::new(state::AppState::with_data_dir(registry, dir));
             // `researchos <folder>` opens that workspace on a background thread so the page can
@@ -71,7 +82,7 @@ pub fn run() {
                         {
                             Ok(_) => trace("workspace opened"),
                             Err(e) => {
-                                eprintln!("[researchos] could not open {}: {e}", root.display());
+                                eprintln!("[all-in-one] could not open {}: {e}", root.display());
                             }
                         }
                     })?;
@@ -95,6 +106,11 @@ pub fn run() {
             commands::workspace_forget,
             commands::workspace_list,
             commands::workspace_open,
+            library::library_info,
+            library::library_set_root,
+            library::library_conflicts,
+            library::library_reveal,
+            library::workspace_move_to_library,
             data::note_view_query,
             data::sheet_chart,
             data::sheet_open,
@@ -196,9 +212,9 @@ pub fn run() {
             files::inbox_file_to,
             files::inbox_list,
         ])
-        .run(tauri::generate_context!());
+        .run(context);
     if let Err(e) = result {
-        eprintln!("[researchos] fatal: {e}");
+        eprintln!("[all-in-one] fatal: {e}");
         std::process::exit(1);
     }
 }

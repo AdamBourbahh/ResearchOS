@@ -1,19 +1,29 @@
-//! `researchos-mcp --workspace <dir> --permissions <file>`: stdio MCP server.
+//! `all-in-one-mcp --workspace <dir> --permissions <file> [--cache-base <dir>]`: stdio MCP
+//! server. `--cache-base` is where the desktop app keeps workspace caches.
 //! stdout carries only JSON-RPC messages; diagnostics go to stderr.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: researchos-mcp --workspace <dir> --permissions <file>";
+const USAGE: &str =
+    "usage: all-in-one-mcp --workspace <dir> --permissions <file> [--cache-base <dir>]";
 
-fn parse_args(args: impl Iterator<Item = String>) -> Result<(PathBuf, PathBuf), String> {
+struct Args {
+    workspace: PathBuf,
+    permissions: PathBuf,
+    cache_base: Option<PathBuf>,
+}
+
+fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut workspace = None;
     let mut permissions = None;
+    let mut cache_base = None;
     let mut args = args;
     while let Some(arg) = args.next() {
         let slot = match arg.as_str() {
             "--workspace" => &mut workspace,
             "--permissions" => &mut permissions,
+            "--cache-base" => &mut cache_base,
             other => return Err(format!("unexpected argument {other:?}\n{USAGE}")),
         };
         let value = args
@@ -22,24 +32,35 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<(PathBuf, PathBuf), 
         *slot = Some(PathBuf::from(value));
     }
     match (workspace, permissions) {
-        (Some(w), Some(p)) => Ok((w, p)),
+        (Some(workspace), Some(permissions)) => Ok(Args {
+            workspace,
+            permissions,
+            cache_base,
+        }),
         _ => Err(USAGE.to_owned()),
     }
 }
 
 fn main() -> ExitCode {
-    let (workspace, permissions) = match parse_args(std::env::args().skip(1)) {
+    let Args {
+        workspace,
+        permissions,
+        cache_base,
+    } = match parse_args(std::env::args().skip(1)) {
         Ok(v) => v,
         Err(msg) => {
             eprintln!("{msg}");
             return ExitCode::from(2);
         }
     };
+    if let Some(base) = cache_base {
+        core_storage::cache::set_cache_base(base);
+    }
     let server = match core_mcp::Server::open(&workspace, &permissions) {
         Ok(s) => s,
         Err(e) => {
             eprintln!(
-                "researchos-mcp: cannot open workspace {}: {e}",
+                "all-in-one-mcp: cannot open workspace {}: {e}",
                 workspace.display()
             );
             return ExitCode::FAILURE;
@@ -50,7 +71,7 @@ fn main() -> ExitCode {
     match server.serve(stdin.lock(), stdout.lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("researchos-mcp: {e}");
+            eprintln!("all-in-one-mcp: {e}");
             ExitCode::FAILURE
         }
     }
@@ -69,10 +90,20 @@ mod tests {
 
     #[test]
     fn argument_parsing() {
-        let (w, p) =
-            parse_args(args(&["--workspace", "/ws", "--permissions", "/p.json"])).expect("ok");
-        assert_eq!(w, PathBuf::from("/ws"));
-        assert_eq!(p, PathBuf::from("/p.json"));
+        let a = parse_args(args(&["--workspace", "/ws", "--permissions", "/p.json"])).expect("ok");
+        assert_eq!(a.workspace, PathBuf::from("/ws"));
+        assert_eq!(a.permissions, PathBuf::from("/p.json"));
+        assert_eq!(a.cache_base, None);
+        let a = parse_args(args(&[
+            "--cache-base",
+            "/cache",
+            "--workspace",
+            "/ws",
+            "--permissions",
+            "/p.json",
+        ]))
+        .expect("ok");
+        assert_eq!(a.cache_base, Some(PathBuf::from("/cache")));
         assert!(parse_args(args(&["--workspace", "/ws"])).is_err());
         assert!(parse_args(args(&["--workspace"])).is_err());
         assert!(parse_args(args(&["--verbose"])).is_err());

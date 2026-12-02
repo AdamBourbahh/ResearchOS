@@ -9,6 +9,7 @@
 //! * [`watcher`]: debounced file watcher feeding the index.
 
 mod bib;
+pub mod cache;
 pub mod error;
 mod extract;
 mod file_tags;
@@ -18,6 +19,7 @@ pub mod inbox;
 pub mod index;
 mod knowledge;
 pub mod lab;
+pub mod library;
 #[cfg(feature = "pdf")]
 pub mod literature;
 mod note;

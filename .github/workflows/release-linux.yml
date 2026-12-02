@@ -40,7 +40,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: researchos-linux-x86_64
+          name: all-in-one-linux-x86_64
           path: |
             target/release/bundle/deb/*.deb
             target/release/bundle/rpm/*.rpm

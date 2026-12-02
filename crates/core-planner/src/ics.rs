@@ -194,10 +194,10 @@ pub fn export_ics(input: &IcsInput<'_>) -> String {
     let mut lines: Vec<String> = vec![
         "BEGIN:VCALENDAR".into(),
         "VERSION:2.0".into(),
-        "PRODID:-//ResearchOS//Planner//EN".into(),
+        "PRODID:-//ALL-IN-ONE//Planner//EN".into(),
         "CALSCALE:GREGORIAN".into(),
         "METHOD:PUBLISH".into(),
-        "X-WR-CALNAME:ResearchOS".into(),
+        "X-WR-CALNAME:ALL-IN-ONE".into(),
     ];
     if let Some(t) = tz {
         lines.push(format!("X-WR-TIMEZONE:{t}"));

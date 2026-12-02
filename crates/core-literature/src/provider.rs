@@ -79,7 +79,7 @@ fn send(url: Url, gate: Gate<'_>, read_timeout: Duration) -> Result<Response> {
     let client = Client::builder()
         .timeout(read_timeout)
         .connect_timeout(CONNECT_TIMEOUT)
-        .user_agent(concat!("ResearchOS/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("ALL-IN-ONE/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() < 3
                 && attempt.url().scheme() == "https"

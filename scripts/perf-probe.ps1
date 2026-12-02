@@ -1,9 +1,9 @@
 # Measures the Phase-1 budgets on a RELEASE build:
 #   cold start (process start -> first paint reported by the UI via `app_ready`)  < 400 ms
 #   idle RAM (app + its WebView2 child processes, 30 s after launch, 1 workspace)  < 120 MB
-# Usage: pwsh scripts/perf-probe.ps1 [-Exe target/release/researchos.exe] [-Workspace <folder>] [-Runs 5]
+# Usage: pwsh scripts/perf-probe.ps1 [-Exe target/release/all-in-one.exe] [-Workspace <folder>] [-Runs 5]
 param(
-  [string]$Exe = "target/release/researchos.exe",
+  [string]$Exe = "target/release/all-in-one.exe",
   [string]$Workspace = "",
   [int]$Runs = 5,
   [int]$IdleSeconds = 30

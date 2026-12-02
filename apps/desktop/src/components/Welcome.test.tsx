@@ -9,6 +9,10 @@ const ipc = vi.hoisted(() => ({
   commandsRegister: vi.fn(), appReady: vi.fn(),
 }));
 vi.mock("../ipc/workspace", () => ipc);
+const lib = vi.hoisted(() => ({
+  libraryInfo: vi.fn(), librarySetRoot: vi.fn(), libraryConflicts: vi.fn(), libraryReveal: vi.fn(), workspaceMoveToLibrary: vi.fn(),
+}));
+vi.mock("../ipc/library", () => lib);
 vi.mock("../ipc/notes", () => ({ notesList: vi.fn().mockResolvedValue([]), noteRead: vi.fn() }));
 vi.mock("../ipc/search", () => ({ searchQuery: vi.fn() }));
 
@@ -24,6 +28,8 @@ const created = { id: "new", root: "C:/work/proj", config: { name: "Proj", kind:
 describe("Welcome", () => {
   beforeEach(() => {
     Object.values(ipc).forEach((f) => f.mockReset());
+    Object.values(lib).forEach((f) => f.mockReset());
+    lib.libraryInfo.mockResolvedValue({ root: "/home/adam/ALL-IN-ONE", outside: [] });
     ipc.workspaceList.mockResolvedValue([]);
     ipc.workspaceEvents.mockResolvedValue(undefined);
     ipc.indexStatus.mockResolvedValue({ files: 0, notes: 0, indexed: 0, removed: 0, elapsedMs: 0 });
@@ -74,20 +80,50 @@ describe("Welcome", () => {
     await waitFor(() => expect(ipc.workspaceOpen).toHaveBeenCalledWith("C:/lab"));
   });
 
-  it("creates a workspace from the picked folder, default name and chosen kind", async () => {
+  it("creates a workspace in the library from just a name and kind", async () => {
+    const user = userEvent.setup();
+    ipc.workspaceCreate.mockResolvedValue(created);
+    render(<Welcome />);
+    await user.click(screen.getByRole("button", { name: "New workspace" }));
+    const create = screen.getByRole("button", { name: "Create workspace" });
+    expect(create).toBeDisabled();
+    await user.type(screen.getByLabelText("Name"), "Thesis");
+    expect(await screen.findByTestId("workspace-location")).toHaveTextContent("/home/adam/ALL-IN-ONE/Thesis");
+    await user.click(screen.getByRole("radio", { name: "project" }));
+    await user.click(create);
+    await waitFor(() => expect(ipc.workspaceCreate).toHaveBeenCalledWith({ root: null, name: "Thesis", kind: "project" }));
+  });
+
+  it("creates a workspace from a picked folder outside the library, with a warning", async () => {
     const user = userEvent.setup();
     ipc.pickFolder.mockResolvedValue("C:/work/proj");
     ipc.workspaceCreate.mockResolvedValue(created);
     render(<Welcome />);
     await user.click(screen.getByRole("button", { name: "New workspace" }));
     const create = screen.getByRole("button", { name: "Create workspace" });
-    expect(create).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: /Browse/ }));
+    await user.click(screen.getByRole("button", { name: /Choose another folder/ }));
+    expect(screen.getByText(/Outside the library this workspace will not sync/)).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("proj");
     await user.click(screen.getByRole("radio", { name: "project" }));
     await user.click(create);
     await waitFor(() => expect(ipc.workspaceCreate).toHaveBeenCalledWith({ root: "C:/work/proj", name: "proj", kind: "project" }));
     expect(ipc.workspaceEvents).toHaveBeenCalled();
+  });
+
+  it("offers to move workspaces outside the library into it", async () => {
+    const user = userEvent.setup();
+    const old = ws({ id: "old", name: "Old thesis", root: "/home/adam/Documents/old" });
+    lib.libraryInfo.mockResolvedValueOnce({ root: "/home/adam/ALL-IN-ONE", outside: [old, ws({ id: "inbox", name: "Inbox", kind: "general", root: "/x/Inbox" })] });
+    lib.workspaceMoveToLibrary.mockResolvedValue({ id: "moved", root: "/home/adam/ALL-IN-ONE/old", config: { name: "Old thesis", kind: "research" }, lastOpened: 1 });
+    render(<Welcome />);
+    const panel = await screen.findByRole("region", { name: "Workspaces outside the library" });
+    expect(panel).toHaveTextContent("1 workspace is outside the library");
+    expect(panel).not.toHaveTextContent("Inbox");
+    await user.click(screen.getByRole("button", { name: "Move into library" }));
+    await user.click(screen.getByRole("button", { name: "Confirm move" }));
+    await waitFor(() => expect(lib.workspaceMoveToLibrary).toHaveBeenCalledWith("old"));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Workspaces outside the library" })).not.toBeInTheDocument());
+    expect(ipc.workspaceList).toHaveBeenCalled();
   });
 
   it("segmented control moves with arrow keys", async () => {
@@ -119,7 +155,7 @@ describe("Welcome", () => {
     const user = userEvent.setup();
     render(<Welcome />);
     await user.click(screen.getByRole("button", { name: "New workspace" }));
-    expect(screen.getByLabelText("Folder")).toHaveFocus();
+    expect(screen.getByLabelText("Name")).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "New workspace" })).toHaveFocus();
   });

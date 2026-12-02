@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { openWorkspaceDialog } from "../actions";
 import type { WorkspaceKind } from "../bindings/WorkspaceKind";
 import type { WorkspaceSummary } from "../bindings/WorkspaceSummary";
+import { libraryInfo } from "../ipc/library";
 import { pickFolder } from "../ipc/workspace";
 import { baseName, relTime } from "../lib/format";
 import { reportError } from "../stores/toast";
@@ -9,6 +10,7 @@ import { useUi } from "../stores/ui";
 import { useWorkspace } from "../stores/workspace";
 import { FolderIcon, PlusIcon, CloseIcon } from "./Icons";
 import { WorkspaceKindBadge } from "./KindDot";
+import { LibraryPanel } from "./LibraryPanel";
 import { Segmented } from "./Segmented";
 
 const RECENT_LIMIT = 5;
@@ -59,7 +61,7 @@ export function Welcome() {
           ) : (
             <>
               <header>
-                <h1 className="text-[2rem] leading-tight font-semibold tracking-tight">ResearchOS</h1>
+                <h1 className="text-[2rem] leading-tight font-semibold tracking-tight">ALL-IN-ONE</h1>
               </header>
               <div className="mt-5 grid gap-2 sm:flex">
                 <button type="button" className={primary} onClick={() => void open()} disabled={opening}>
@@ -70,6 +72,7 @@ export function Welcome() {
                 </button>
               </div>
               <RecentWorkspaces open={(path) => void open(path)} opening={opening} />
+              <div className="mt-6"><LibraryPanel compact /></div>
             </>
           )}
         </div>
@@ -78,15 +81,22 @@ export function Welcome() {
   );
 }
 
-/** Folder, name and kind form; shared by the Welcome screen and first-run onboarding. */
+/** Name and kind form (folder optional: the library by default); shared by the Welcome screen and first-run onboarding. */
 export function CreateWorkspace({ onCancel, hasWorkspace, backLabel }: { onCancel: () => void; hasWorkspace: boolean; backLabel?: string }) {
-  const [root, setRoot] = useState("");
+  const [root, setRoot] = useState<string | null>(null);
   const [customName, setCustomName] = useState<string | null>(null);
   const [kind, setKind] = useState<WorkspaceKind>("research");
   const [busy, setBusy] = useState(false);
-  const name = customName ?? baseName(root.trim());
-  const canCreate = root.trim() !== "" && name.trim() !== "" && !busy;
+  const [library, setLibrary] = useState<string | null>(null);
+  const name = customName ?? (root ? baseName(root.trim()) : "");
+  const canCreate = name.trim() !== "" && (root === null || root.trim() !== "") && !busy;
   const nameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    libraryInfo().then((info) => live && setLibrary(info.root), () => undefined);
+    return () => { live = false; };
+  }, []);
 
   async function browse() {
     try {
@@ -103,12 +113,13 @@ export function CreateWorkspace({ onCancel, hasWorkspace, backLabel }: { onCance
     if (!canCreate) return;
     setBusy(true);
     try {
-      await useWorkspace.getState().create({ root: root.trim(), name: name.trim(), kind });
+      await useWorkspace.getState().create({ root: root === null ? null : root.trim(), name: name.trim(), kind });
     } finally {
       setBusy(false);
     }
   }
 
+  const separator = library?.includes("\\") ? "\\" : "/";
   return (
     <section onKeyDown={(e) => {
       if (e.key === "Escape" && !busy) {
@@ -125,19 +136,31 @@ export function CreateWorkspace({ onCancel, hasWorkspace, backLabel }: { onCance
         void submit();
       }}>
         <div className="space-y-1.5">
-          <label htmlFor="workspace-folder" className="block text-sm font-medium">Folder</label>
-          <div className="flex gap-2">
-            <input id="workspace-folder" data-testid="workspace-folder" className={field} value={root} onChange={(e) => setRoot(e.target.value)} placeholder="Choose or paste a folder path" autoFocus disabled={busy} />
-            <button type="button" data-testid="workspace-browse" className={secondary} onClick={() => void browse()} disabled={busy}><FolderIcon /> Browse</button>
-          </div>
-        </div>
-        <div className="space-y-1.5">
           <label htmlFor="workspace-name" className="block text-sm font-medium">Name</label>
-          <input id="workspace-name" data-testid="workspace-name" ref={nameRef} className={field} value={name} onChange={(e) => setCustomName(e.target.value)} disabled={busy} />
+          <input id="workspace-name" data-testid="workspace-name" ref={nameRef} className={field} value={name} onChange={(e) => setCustomName(e.target.value)} placeholder="e.g. Thesis, Algebra II, Side project" autoFocus disabled={busy} />
         </div>
         <div className="space-y-1.5">
           <p className="text-sm font-medium">Kind</p>
           <Segmented label="Workspace kind" value={kind} options={KINDS} onChange={setKind} disabled={busy} />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="workspace-folder" className="block text-sm font-medium">Folder</label>
+          {root === null ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="min-w-0 flex-1 truncate font-mono text-xs text-dim" data-testid="workspace-location">
+                {library ? `${library}${separator}${name.trim() || "…"}` : "In your library folder"}
+              </span>
+              <button type="button" data-testid="workspace-browse" className={secondary} onClick={() => void browse()} disabled={busy}><FolderIcon /> Choose another folder…</button>
+            </div>
+          ) : (
+            <>
+              <div className="flex gap-2">
+                <input id="workspace-folder" data-testid="workspace-folder" className={field} value={root} onChange={(e) => setRoot(e.target.value)} placeholder="Choose or paste a folder path" disabled={busy} />
+                <button type="button" data-testid="workspace-browse" className={secondary} onClick={() => void browse()} disabled={busy}><FolderIcon /> Browse</button>
+              </div>
+              <p className="text-xs text-warn">Outside the library this workspace will not sync. <button type="button" className="text-accent underline" onClick={() => setRoot(null)} disabled={busy}>Use the library instead</button></p>
+            </>
+          )}
         </div>
         <div className="mt-1 flex justify-end">
           <button type="submit" data-testid="workspace-create" className={primary} disabled={!canCreate}>{busy ? "Creating…" : "Create workspace"}</button>
@@ -228,7 +251,7 @@ function RecentWorkspaces({ open, opening }: { open: (path: string) => void; ope
                   </span>
                   <span className="hidden shrink-0 sm:block"><WorkspaceKindBadge kind={item.kind} /></span>
                   {item.available
-                    ? <span className="hidden w-16 shrink-0 text-right text-xs text-dim min-[480px]:inline">{relTime(item.lastOpened)}</span>
+                    ? <span className="hidden w-16 shrink-0 text-right text-xs text-dim min-[480px]:inline">{item.lastOpened === 0 ? "New here" : relTime(item.lastOpened)}</span>
                     : <span className="shrink-0 text-xs text-warn">Unavailable</span>}
                 </button>
                 <button type="button" aria-label={`Forget ${item.name}`} title="Remove from recent workspaces" onClick={() => void forget(item.id)}

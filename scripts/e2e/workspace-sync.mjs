@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scripts = dirname(fileURLToPath(import.meta.url));
-const executable = resolve(scripts, "../../target/release/researchos.exe");
+const executable = resolve(scripts, "../../target/release/all-in-one.exe");
 assert.ok(existsSync(executable), "Build the release app before running the sync pilot");
 const root = mkdtempSync(join(tmpdir(), "ros-sync-pilot-"));
 const remote = join(root, "workspace.git");

@@ -44,7 +44,7 @@ interface WorkspaceState {
   refreshRecents: () => Promise<void>;
   refreshNotes: () => Promise<void>;
   open: (root: string) => Promise<boolean>;
-  create: (args: { root: string; name: string; kind: WorkspaceKind }) => Promise<boolean>;
+  create: (args: { root: string | null; name: string; kind: WorkspaceKind }) => Promise<boolean>;
   forget: (id: WorkspaceId) => Promise<void>;
   handleIndexEvent: (e: IndexEvent) => void;
 }

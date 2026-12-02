@@ -47,7 +47,7 @@ function WorkspaceStep() {
   if (creating) return <CreateWorkspace hasWorkspace={false} backLabel="Back" onCancel={() => setCreating(false)} />;
   return (
     <section aria-labelledby="onboarding-title">
-      <h1 id="onboarding-title" className="text-[2rem] leading-tight font-semibold tracking-tight">Welcome to ResearchOS</h1>
+      <h1 id="onboarding-title" className="text-[2rem] leading-tight font-semibold tracking-tight">Welcome to ALL-IN-ONE</h1>
       <p className="mt-2 max-w-[44ch] text-base text-dim">Your notes, papers, files and study plan live in a normal folder on this computer. Pick a folder to start with.</p>
       <div className="mt-6 grid gap-2 sm:flex">
         <button type="button" data-testid="onboarding-create" className={primary} onClick={() => setCreating(true)} disabled={opening}><PlusIcon /> Create a workspace</button>

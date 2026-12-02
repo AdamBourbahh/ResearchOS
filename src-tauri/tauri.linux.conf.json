@@ -4,17 +4,21 @@
     "targets": ["deb", "rpm", "appimage"],
     "icon": ["icons/32x32.png", "icons/64x64.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"],
     "category": "Productivity",
-    "shortDescription": "Local-first research workspace",
+    "shortDescription": "Local-first workspace for notes, papers, planning and files",
     "linux": {
       "deb": {
         "section": "science",
-        "files": { "/usr/bin/researchos-mcp": "../target/release/researchos-mcp" }
+        "conflicts": ["research-os"],
+        "replaces": ["research-os"],
+        "files": { "/usr/bin/all-in-one-mcp": "../target/release/all-in-one-mcp" }
       },
       "rpm": {
-        "files": { "/usr/bin/researchos-mcp": "../target/release/researchos-mcp" }
+        "conflicts": ["ResearchOS"],
+        "obsoletes": ["ResearchOS"],
+        "files": { "/usr/bin/all-in-one-mcp": "../target/release/all-in-one-mcp" }
       },
       "appimage": {
-        "files": { "/usr/bin/researchos-mcp": "../target/release/researchos-mcp" }
+        "files": { "/usr/bin/all-in-one-mcp": "../target/release/all-in-one-mcp" }
       }
     }
   }
