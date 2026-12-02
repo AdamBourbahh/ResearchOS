@@ -5,25 +5,27 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str =
-    "usage: all-in-one-mcp --workspace <dir> --permissions <file> [--cache-base <dir>]";
+const USAGE: &str = "usage: all-in-one-mcp --workspace <dir> --permissions <file> [--cache-base <dir>] [--shared-planner <dir>]";
 
 struct Args {
     workspace: PathBuf,
     permissions: PathBuf,
     cache_base: Option<PathBuf>,
+    shared_planner: Option<PathBuf>,
 }
 
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut workspace = None;
     let mut permissions = None;
     let mut cache_base = None;
+    let mut shared_planner = None;
     let mut args = args;
     while let Some(arg) = args.next() {
         let slot = match arg.as_str() {
             "--workspace" => &mut workspace,
             "--permissions" => &mut permissions,
             "--cache-base" => &mut cache_base,
+            "--shared-planner" => &mut shared_planner,
             other => return Err(format!("unexpected argument {other:?}\n{USAGE}")),
         };
         let value = args
@@ -36,6 +38,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
             workspace,
             permissions,
             cache_base,
+            shared_planner,
         }),
         _ => Err(USAGE.to_owned()),
     }
@@ -46,6 +49,7 @@ fn main() -> ExitCode {
         workspace,
         permissions,
         cache_base,
+        shared_planner,
     } = match parse_args(std::env::args().skip(1)) {
         Ok(v) => v,
         Err(msg) => {
@@ -55,6 +59,9 @@ fn main() -> ExitCode {
     };
     if let Some(base) = cache_base {
         core_storage::cache::set_cache_base(base);
+    }
+    if shared_planner.is_some() {
+        core_storage::planner::set_shared_root(shared_planner);
     }
     let server = match core_mcp::Server::open(&workspace, &permissions) {
         Ok(s) => s,

@@ -1,28 +1,37 @@
 import { create } from "zustand";
 import type { Subject } from "../bindings/Subject";
+import type { SubjectCatalog } from "../bindings/SubjectCatalog";
+import type { SubjectGroup } from "../bindings/SubjectGroup";
 import { toIpcError } from "../ipc/core";
-import { plannerSubjects, plannerSubjectsSave } from "../ipc/planner";
+import { plannerCatalog, plannerCatalogSave, plannerSubjectsSave } from "../ipc/planner";
 import { reportError } from "./toast";
 
 interface SubjectsState {
   subjects: Subject[];
+  groups: SubjectGroup[];
   loaded: boolean;
   load: () => Promise<void>;
   save: (subjects: Subject[]) => Promise<boolean>;
+  /** Replace subjects and groups together; the view updates at once and rolls back on error. */
+  saveCatalog: (catalog: SubjectCatalog) => Promise<boolean>;
   reset: () => void;
 }
 
 let seq = 0;
 
-/** Subjects of the active workspace (names + colours); shared by Tasks, Schedule and Grades. */
-export const useSubjects = create<SubjectsState>((set) => ({
+/**
+ * Every subject with its groups (names + colours). The same in every workspace: the shared
+ * planner in the library. Used by Tasks, Schedule, Grades and the Subjects pane.
+ */
+export const useSubjects = create<SubjectsState>((set, get) => ({
   subjects: [],
+  groups: [],
   loaded: false,
   load: async () => {
     const mine = ++seq;
     try {
-      const subjects = await plannerSubjects(null);
-      if (mine === seq) set({ subjects, loaded: true });
+      const { subjects, groups } = await plannerCatalog();
+      if (mine === seq) set({ subjects, groups, loaded: true });
     } catch (e) {
       if (mine === seq) reportError(toIpcError(e));
     }
@@ -32,14 +41,29 @@ export const useSubjects = create<SubjectsState>((set) => ({
     try {
       const subjects = await plannerSubjectsSave(null, next);
       if (mine === seq) set({ subjects, loaded: true });
+      void get().load();
       return true;
     } catch (e) {
       reportError(toIpcError(e));
       return false;
     }
   },
+  saveCatalog: async (catalog) => {
+    const mine = ++seq;
+    const before = { subjects: get().subjects, groups: get().groups };
+    set({ subjects: catalog.subjects, groups: catalog.groups, loaded: true });
+    try {
+      const saved = await plannerCatalogSave(catalog);
+      if (mine === seq) set({ subjects: saved.subjects, groups: saved.groups });
+      return true;
+    } catch (e) {
+      if (mine === seq) set(before);
+      reportError(toIpcError(e));
+      return false;
+    }
+  },
   reset: () => {
     seq++;
-    set({ subjects: [], loaded: false });
+    set({ subjects: [], groups: [], loaded: false });
   },
 }));

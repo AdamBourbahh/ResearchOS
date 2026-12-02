@@ -10,10 +10,9 @@ import { subjectColor } from "../../lib/planner/subjects";
 import { useNow } from "../../lib/useNow";
 import { useSchedule } from "../../stores/schedule";
 import { useSubjects } from "../../stores/subjects";
-import { useWorkspace } from "../../stores/workspace";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "../Icons";
 import { BlockDialog } from "./BlockDialog";
-import { Empty, PaneBar, SubjectChip, WorkspaceBadge, btn, mono } from "./ui";
+import { Empty, PaneBar, SHARED_PLANNER_ID, SubjectChip, WorkspaceBadge, btn, mono } from "./ui";
 
 export const PX_PER_MIN = 0.9;
 export const AGENDA_BELOW_PX = 900;
@@ -43,7 +42,6 @@ export default function SchedulePane() {
   const occurrences = useSchedule((s) => s.occurrences);
   const loading = useSchedule((s) => s.loading);
   const subjects = useSubjects((s) => s.subjects);
-  const activeWs = useWorkspace((s) => s.current?.id ?? "");
   const [editing, setEditing] = useState<Editing | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const narrow = useWidth(root) < AGENDA_BELOW_PX;
@@ -57,7 +55,7 @@ export default function SchedulePane() {
   const newBlock = (day: number, startMin: number): void => {
     const slot = slotAt(day, startMin);
     setEditing({
-      workspace: activeWs, existing: false,
+      workspace: SHARED_PLANNER_ID, existing: false,
       block: { id: "", subject: null, kind: "class", title: null, room: null, day, start: fromMinutes(slot.start), end: fromMinutes(slot.end), from: null, until: null, component: null, task: null },
     });
   };

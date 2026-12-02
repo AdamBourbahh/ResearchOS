@@ -22,6 +22,9 @@ interface UiState {
   toggleBacklinks: () => void;
   setNewNoteOpen: (v: boolean) => void;
   setNoteFolder: (folder: string | null) => void;
+  /** Note panes (by leaf id) showing the rendered reading view instead of the editor. */
+  reading: Readonly<Record<string, boolean>>;
+  toggleReading: (leafId: string) => void;
 }
 
 const RAIL_KEY = "researchos.rail.expanded";
@@ -58,4 +61,6 @@ export const useUi = create<UiState>((set, get) => ({
   toggleBacklinks: () => set({ backlinksOpen: !get().backlinksOpen }),
   setNewNoteOpen: (newNoteOpen) => set({ newNoteOpen }),
   setNoteFolder: (noteFolder) => set({ noteFolder }),
+  reading: {},
+  toggleReading: (leafId) => set({ reading: { ...get().reading, [leafId]: !get().reading[leafId] } }),
 }));

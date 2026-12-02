@@ -47,7 +47,7 @@ export function DuplicatesView() {
             <div key={`${row.group.hash}:${row.path}`} role="listitem" style={pos} className="group flex items-center gap-2 px-3 pl-6 text-sm hover:bg-hover">
               <span className="min-w-0 flex-1 truncate font-mono text-xs" title={row.path}>{row.path}</span>
               <button type="button" className={`${btn} py-0.5 text-xs`} disabled={busy} aria-label={`Keep ${row.path} and trash the others`} onClick={() => trash(others)}>Keep this, trash others</button>
-              <button type="button" className={`${btn} py-0.5 text-xs`} onClick={() => revealInExplorer(row.path)}>Reveal</button>
+              <button type="button" className={`${btn} py-0.5 text-xs`} onClick={() => revealInExplorer(row.path)}>Show in folder</button>
               <button type="button" className={`${iconBtn} text-err`} disabled={busy} aria-label={`Trash ${row.path}`} title="Move to Recycle Bin" onClick={() => trash([row.path])}>x</button>
             </div>
           );

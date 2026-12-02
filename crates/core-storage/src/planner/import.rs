@@ -122,13 +122,14 @@ pub fn import_lockedin(
         return Err(StorageError::Invalid("the backup exceeds 5 MB".into()));
     }
     let plan = backup::parse_backup(json).map_err(|e| StorageError::Invalid(e.to_string()))?;
+    let shared = super::subjects_root(root);
     let mut report = ImportReport {
         dry_run,
         ..ImportReport::default()
     };
 
     // Subjects
-    let mut subjects = get_subjects(root)?;
+    let mut subjects = get_subjects(&shared)?;
     let known: HashSet<String> = subjects.iter().map(|s| s.name.to_lowercase()).collect();
     let before = subjects.len();
     for s in &plan.subjects {
@@ -142,7 +143,7 @@ pub fn import_lockedin(
     }
     report.subjects = u32::try_from(subjects.len() - before).unwrap_or(u32::MAX);
     if !dry_run && subjects.len() > before {
-        save_subjects(root, subjects)?;
+        save_subjects(&shared, subjects)?;
     }
 
     // Tasks
@@ -187,7 +188,7 @@ pub fn import_lockedin(
     }
 
     // Blocks
-    let mut blocks = get_schedule(root)?;
+    let mut blocks = get_schedule(&shared)?;
     let known: HashSet<String> = blocks.iter().map(|b| b.id.clone()).collect();
     let mut added = 0_u32;
     for b in plan.blocks {
@@ -208,11 +209,11 @@ pub fn import_lockedin(
     }
     report.blocks = added;
     if !dry_run && added > 0 {
-        save_schedule(root, blocks)?;
+        save_schedule(&shared, blocks)?;
     }
 
     // Grades
-    let mut grades = get_grades(root)?;
+    let mut grades = get_grades(&shared)?;
     let known: HashSet<String> = grades.iter().map(|g| g.id.clone()).collect();
     let mut added = 0_u32;
     for g in plan.grades {
@@ -227,7 +228,7 @@ pub fn import_lockedin(
     }
     report.grades = added;
     if !dry_run && added > 0 {
-        save_grades(root, grades)?;
+        save_grades(&shared, grades)?;
     }
 
     // Focus sessions

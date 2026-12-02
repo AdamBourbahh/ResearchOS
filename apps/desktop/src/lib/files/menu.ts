@@ -24,7 +24,7 @@ export function menuFor(targets: readonly FileEntry[]): MenuSpec[] {
   return [
     { id: "open", label: folder ? "Open folder" : first.kind === "note" ? "Open as note" : "Open", shortcut: "Enter" },
     ...(folder ? [] : [{ id: "openExternal", label: "Open with default app" } satisfies MenuSpec]),
-    { id: "reveal", label: "Reveal in Explorer" },
+    { id: "reveal", label: "Show in folder" },
     { id: "rename", label: "Rename", shortcut: "F2" },
     ...common,
   ];

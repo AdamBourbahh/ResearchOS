@@ -145,6 +145,7 @@ pub async fn library_set_root(state: AppStateRef<'_>, root: String) -> Cmd<Libra
         library::ensure_library(&root)?;
         save_root(&state.app_data_dir, &root).map_err(io)?;
         *state.library.write() = root;
+        crate::planner::init_shared(&state);
         Ok(info(&state))
     })
     .await

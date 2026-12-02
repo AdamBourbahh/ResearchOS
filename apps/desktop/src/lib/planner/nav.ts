@@ -1,6 +1,6 @@
 import { workbenchVisible } from "../workbenchVisibility";
 
-export type NavIcon = "today" | "tasks" | "schedule" | "focus" | "grades" | "notes" | "library" | "lab" | "study" | "data" | "graph" | "files" | "inbox" | "agents" | "cli" | "settings";
+export type NavIcon = "today" | "tasks" | "schedule" | "focus" | "grades" | "subjects" | "notes" | "library" | "lab" | "study" | "data" | "graph" | "files" | "inbox" | "agents" | "cli" | "settings";
 export type NavGroup = "plan" | "work" | "tools" | "system";
 
 export interface NavItem {
@@ -25,6 +25,7 @@ const ALL_ITEMS: readonly NavItem[] = [
   { id: "tasks", label: "Tasks", title: "Tasks grouped by urgency", command: "planner.tasks", chord: "t", icon: "tasks", group: "plan", kinds: ["tasks"] },
   { id: "schedule", label: "Schedule", title: "Weekly class schedule", command: "planner.schedule", chord: "s", icon: "schedule", group: "plan", kinds: ["schedule"] },
   { id: "focus", label: "Focus", title: "Pomodoro timer and stats", command: "planner.focus", chord: "f", icon: "focus", group: "plan", kinds: ["focus"] },
+  { id: "subjects", label: "Subjects", title: "Subjects and their groups, shared by every workspace", command: "planner.subjects", chord: "j", icon: "subjects", group: "plan", kinds: ["subjects"] },
   { id: "grades", label: "Grades", title: "Grades, averages and needed scores", command: "planner.grades", chord: "g", icon: "grades", group: "plan", kinds: ["grades"] },
   { id: "notes", label: "Notes", title: "Notes sidebar", command: "nav.notes", chord: "n", icon: "notes", group: "work", kinds: ["note"] },
   { id: "library", label: "Library", title: "Paper library and SOTA matrices", command: "literature.library", chord: "l", icon: "library", group: "work", kinds: ["literature"] },

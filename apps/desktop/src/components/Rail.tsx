@@ -7,12 +7,12 @@ import { useInbox } from "../stores/inbox";
 import { usePanes } from "../stores/panes";
 import { useUi } from "../stores/ui";
 import {
-  AgentIcon, BookIcon, ChevronLeftIcon, ChevronRightIcon, CheckIcon, DataIcon, FilesIcon, FocusIcon, GradesIcon, GraphIcon, HelpIcon, InboxIcon, LabIcon,
+  AgentIcon, BookIcon, ChevronLeftIcon, ChevronRightIcon, CheckIcon, DataIcon, FilesIcon, FocusIcon, GradesIcon, SubjectsIcon, GraphIcon, HelpIcon, InboxIcon, LabIcon,
   NotesIcon, ScheduleIcon, SettingsIcon, TasksIcon, TerminalIcon, TodayIcon,
 } from "./Icons";
 
 const ICONS: Record<NavIcon, () => ReactElement> = {
-  today: TodayIcon, tasks: TasksIcon, schedule: ScheduleIcon, focus: FocusIcon, grades: GradesIcon, notes: NotesIcon, library: BookIcon,
+  today: TodayIcon, tasks: TasksIcon, schedule: ScheduleIcon, focus: FocusIcon, grades: GradesIcon, subjects: SubjectsIcon, notes: NotesIcon, library: BookIcon,
   lab: LabIcon, study: CheckIcon, data: DataIcon, graph: GraphIcon, files: FilesIcon, inbox: InboxIcon, agents: AgentIcon, cli: TerminalIcon, settings: SettingsIcon,
 };
 

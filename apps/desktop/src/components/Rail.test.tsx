@@ -29,7 +29,7 @@ describe("navigation rail", () => {
   it("lists every area, Files and Inbox included, in the planned order", () => {
     render(<Rail />);
     const labels = within(screen.getByRole("navigation", { name: "Primary" })).getAllByRole("button").map((b) => b.getAttribute("data-nav")).filter(Boolean);
-    expect(labels).toEqual(["today", "tasks", "schedule", "focus", "grades", "notes", "library", "lab", "study", "data", "graph", "files", "inbox", "agents", "cli", "settings"]);
+    expect(labels).toEqual(["today", "tasks", "schedule", "focus", "subjects", "grades", "notes", "library", "lab", "study", "data", "graph", "files", "inbox", "agents", "cli", "settings"]);
     expect(NAV_ITEMS.map((i) => i.id)).toEqual(labels);
   });
 
@@ -59,7 +59,7 @@ describe("navigation rail", () => {
 
   it("opens each planner area in a pane and marks it current", () => {
     render(<Rail />);
-    for (const [label, kind] of [["Tasks", "tasks"], ["Schedule", "schedule"], ["Focus", "focus"], ["Grades", "grades"], ["Settings", "settings"], ["Today", "today"]] as const) {
+    for (const [label, kind] of [["Tasks", "tasks"], ["Schedule", "schedule"], ["Focus", "focus"], ["Grades", "grades"], ["Subjects", "subjects"], ["Settings", "settings"], ["Today", "today"]] as const) {
       fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${label}`) }));
       expect(focusedKind()).toBe(kind);
       expect(screen.getByRole("button", { name: new RegExp(`^${label}`) })).toHaveAttribute("aria-current", "page");

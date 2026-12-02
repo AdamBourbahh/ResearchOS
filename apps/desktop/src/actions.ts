@@ -9,7 +9,7 @@ import { useInbox } from "./stores/inbox";
 import { useEditorPrefs } from "./stores/editorPrefs";
 import { usePalette } from "./stores/palette";
 import { usePanes } from "./stores/panes";
-import type { PlannerKind } from "./lib/paneTree";
+import { leaves, type PlannerKind } from "./lib/paneTree";
 import { useAgent } from "./stores/agent";
 import { useAgentContext } from "./stores/agentContext";
 import { currentChip } from "./lib/pinning";
@@ -43,6 +43,7 @@ export function runCommand(id: string): void {
     case "planner.schedule":
     case "planner.focus":
     case "planner.grades":
+    case "planner.subjects":
     case "planner.settings":
       if (hasWorkspace) panes.showPlanner(id.slice("planner.".length) as PlannerKind);
       break;
@@ -104,6 +105,12 @@ export function runCommand(id: string): void {
       break;
     case "pane.focusNext":
       if (hasWorkspace) panes.focusNext();
+      break;
+    case "note.toggleReading":
+      if (hasWorkspace) {
+        const leaf = leaves(panes.root).find((l) => l.id === panes.focusedId);
+        if (leaf?.content?.kind === "note") useUi.getState().toggleReading(leaf.id);
+      }
       break;
     case "pane.toggleBacklinks":
       if (hasWorkspace) useUi.getState().toggleBacklinks();

@@ -302,6 +302,30 @@ describe("Files preview panel", () => {
     expect(await within(panel).findByLabelText("Hex preview")).toHaveTextContent("de ad be ef");
   });
 
+  it("Jupyter notebooks show rendered Markdown, code with its count and safe outputs", async () => {
+    ipc.filesList.mockImplementation(async (q: { kinds: string[] }) => (q.kinds.includes("folder") ? [] : [file("lab.ipynb", "code")]));
+    ipc.filesPreview.mockResolvedValue({
+      type: "notebook", language: "python", truncated: false, cells: [
+        { kind: "markdown", source: "## Results", executionCount: null, outputs: [] },
+        { kind: "code", source: "print(loss)", executionCount: 7, outputs: [
+          { type: "text", text: "0.12", stream: "stdout" },
+          { type: "image", url: "data:image/png;base64,AA" },
+          { type: "error", name: "ValueError", value: "bad shape", traceback: "Traceback…" },
+        ] },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<FilesPane />);
+    await user.click((await screen.findAllByTestId("file-row"))[0] as HTMLElement);
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    expect(await within(panel).findByText("Results")).toBeInTheDocument();
+    expect(within(panel).getByText("[7]")).toBeInTheDocument();
+    expect(within(panel).getByText("print(loss)")).toBeInTheDocument();
+    expect(within(panel).getByText("0.12")).toBeInTheDocument();
+    expect(within(panel).getByRole("img", { name: "Cell output" })).toHaveAttribute("src", "data:image/png;base64,AA");
+    expect(within(panel).getByRole("alert")).toHaveTextContent("ValueError: bad shape");
+  });
+
   it("opening a non-note file shows it in the file viewer pane", async () => {
     const user = await open();
     await user.click(row("pic.png"));

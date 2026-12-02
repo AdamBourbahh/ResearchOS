@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const ipc = vi.hoisted(() => ({ plannerToday: vi.fn(), plannerTaskSetStatus: vi.fn(), plannerSubjects: vi.fn() }));
+const ipc = vi.hoisted(() => ({ plannerToday: vi.fn(), plannerTaskSetStatus: vi.fn(), plannerSubjects: vi.fn(), plannerCatalog: vi.fn(), plannerCatalogSave: vi.fn() }));
 vi.mock("../../ipc/planner", () => ipc);
 vi.mock("../../ipc/workspace", () => ({ workspaceList: vi.fn(), workspaceCurrent: vi.fn(), workspaceEvents: vi.fn(), indexStatus: vi.fn(), workspaceCreate: vi.fn(), workspaceOpen: vi.fn(), workspaceForget: vi.fn(), pickFolder: vi.fn(), commandsRegister: vi.fn(), appReady: vi.fn() }));
 
@@ -30,6 +30,7 @@ beforeEach(() => {
   Object.values(ipc).forEach((f) => f.mockReset());
   ipc.plannerToday.mockImplementation(async () => view());
   ipc.plannerSubjects.mockResolvedValue([]);
+  ipc.plannerCatalog.mockResolvedValue({ subjects: [], groups: [] });
   ipc.plannerTaskSetStatus.mockResolvedValue(task({ status: "done" }));
   useToasts.setState({ toasts: [] });
   useToday.setState({ view: null, loading: false, error: null });

@@ -1112,3 +1112,33 @@ fn scan_prunes_tags_of_files_that_disappeared() {
     let json = fs::read_to_string(root.join(".researchos/file-tags.json")).expect("file");
     assert!(!json.contains("a.txt") && json.contains("b.txt"));
 }
+
+#[test]
+fn tree_files_list_every_non_note_file() {
+    let temp = tempfile::tempdir().expect("tmp");
+    let root = temp.path();
+    write(root, "notes/a.md", b"# A");
+    write(root, "P2/DFD/diagram.png", b"png");
+    write(root, "P2/DFD/flow 10.png", b"png");
+    write(root, "P2/DFD/flow 9.png", b"png");
+    write(root, "lab.ipynb", b"{}");
+    write(root, ".hidden.txt", b"x");
+    write(root, ".git/config", b"x");
+    write(root, "node_modules/x/index.js", b"x");
+    let index = open(root);
+    let files: Vec<(String, FileKind)> = index
+        .tree_files()
+        .expect("tree")
+        .into_iter()
+        .map(|e| (e.path, e.kind))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("lab.ipynb".to_owned(), FileKind::Code),
+            ("P2/DFD/diagram.png".to_owned(), FileKind::Image),
+            ("P2/DFD/flow 9.png".to_owned(), FileKind::Image),
+            ("P2/DFD/flow 10.png".to_owned(), FileKind::Image),
+        ]
+    );
+}

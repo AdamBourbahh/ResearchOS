@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BlockOccurrence } from "../../bindings/BlockOccurrence";
 
-const ipc = vi.hoisted(() => ({ plannerWeek: vi.fn(), plannerBlockUpsert: vi.fn(), plannerBlockDelete: vi.fn(), plannerSubjects: vi.fn() }));
+const ipc = vi.hoisted(() => ({ plannerWeek: vi.fn(), plannerBlockUpsert: vi.fn(), plannerBlockDelete: vi.fn(), plannerSubjects: vi.fn(), plannerCatalog: vi.fn(), plannerCatalogSave: vi.fn() }));
 vi.mock("../../ipc/planner", () => ipc);
 vi.mock("../../ipc/workspace", () => ({ workspaceList: vi.fn(), workspaceCurrent: vi.fn(), workspaceEvents: vi.fn(), indexStatus: vi.fn(), workspaceCreate: vi.fn(), workspaceOpen: vi.fn(), workspaceForget: vi.fn(), pickFolder: vi.fn(), commandsRegister: vi.fn(), appReady: vi.fn() }));
 
@@ -21,6 +21,7 @@ beforeEach(() => {
   Object.values(ipc).forEach((f) => f.mockReset());
   ipc.plannerWeek.mockResolvedValue([maths, physics]);
   ipc.plannerSubjects.mockResolvedValue([{ name: "Maths", color: "#9a8cff" }]);
+  ipc.plannerCatalog.mockResolvedValue({ subjects: [{ name: "Maths", color: "#9a8cff" }], groups: [] });
   ipc.plannerBlockUpsert.mockImplementation(async (_w: unknown, b: unknown) => b);
   useToasts.setState({ toasts: [] });
   useSchedule.setState({ weekStart: monday, occurrences: [], loading: false });
@@ -78,7 +79,7 @@ describe("schedule pane", () => {
     expect((within(dialog).getByLabelText("Day") as HTMLSelectElement).value).toBe("4");
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Seminar" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create block" }));
-    await waitFor(() => expect(ipc.plannerBlockUpsert).toHaveBeenCalledWith("w1", expect.objectContaining({ id: "", title: "Seminar", day: 4, start: "09:00", end: "10:00" })));
+    await waitFor(() => expect(ipc.plannerBlockUpsert).toHaveBeenCalledWith("shared-planner", expect.objectContaining({ id: "", title: "Seminar", day: 4, start: "09:00", end: "10:00" })));
   });
 
   it("drags a block across day columns even when move/up land on the grid instead of the block", async () => {

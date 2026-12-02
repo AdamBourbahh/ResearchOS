@@ -25,6 +25,7 @@ pub mod literature;
 mod note;
 mod note_files;
 mod note_views;
+mod notebook;
 pub mod planner;
 pub mod raw;
 pub mod registry;

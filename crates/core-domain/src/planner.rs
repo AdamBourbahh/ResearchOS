@@ -169,6 +169,30 @@ pub struct Subject {
     pub color: String,
 }
 
+/// A folder of subjects, e.g. `University/2nd year` or `Languages` (`/` nests groups).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SubjectGroup {
+    /// `/`-separated path, at most `SUBJECT_GROUP_DEPTH` levels.
+    pub path: String,
+    /// Names of the subjects directly in this group (a subject is in at most one group).
+    pub subjects: Vec<String>,
+}
+
+/// Every subject and how they are grouped. Shared by all workspaces (library-wide).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SubjectCatalog {
+    /// Sorted by path; every parent of a group is listed too.
+    pub groups: Vec<SubjectGroup>,
+    pub subjects: Vec<Subject>,
+}
+
+/// Deepest group nesting, e.g. `University/Degree/2nd year/Spring`.
+pub const SUBJECT_GROUP_DEPTH: usize = 4;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

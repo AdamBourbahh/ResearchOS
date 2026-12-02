@@ -36,6 +36,9 @@ use crate::raw;
 use crate::workspace::canonical_path;
 use crate::{Result, StorageError};
 
+/// Non-note files listed in the note tree at most.
+pub const MAX_TREE_FILES: usize = 20_000;
+
 /// Files smaller than this are never reported as duplicates (empty and trivial files).
 const MIN_DUPLICATE_BYTES: u64 = 1024;
 
@@ -272,6 +275,41 @@ impl Index {
         Ok(out)
     }
 
+    /// Every non-note file of the workspace (the note tree shows them next to the notes),
+    /// sorted by path, at most [`MAX_TREE_FILES`]. Skipped and hidden folders, hidden files
+    /// and links are left out; tags are not loaded.
+    pub fn tree_files(&self) -> Result<Vec<FileEntry>> {
+        let mut out = Vec::new();
+        let walker = WalkDir::new(&self.root).into_iter().filter_entry(|e| {
+            e.depth() == 0
+                || !(e.file_type().is_dir()
+                    && is_skipped_dir_name(&e.file_name().to_string_lossy()))
+        });
+        for item in walker.filter_map(std::result::Result::ok) {
+            if !item.file_type().is_file() {
+                continue;
+            }
+            let name = item.file_name().to_string_lossy();
+            if name.starts_with('.')
+                || !visible(&name, false, false)
+                || name.to_ascii_lowercase().ends_with(".md")
+            {
+                continue;
+            }
+            let Ok(rel) = item.path().strip_prefix(&self.root) else {
+                continue;
+            };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            let Ok(meta) = item.metadata() else { continue };
+            out.push(file_entry(&rel, &meta, Vec::new(), None));
+            if out.len() >= MAX_TREE_FILES {
+                break;
+            }
+        }
+        out.sort_by(|a, b| natural_cmp(&a.path, &b.path).then_with(|| a.path.cmp(&b.path)));
+        Ok(out)
+    }
+
     /// Preview of one file (see [`FilePreview`]).
     pub fn preview_file(&self, path: &str) -> Result<FilePreview> {
         let entry = self.resolve_entry(path)?;
@@ -314,6 +352,16 @@ impl Index {
                 path: path.to_owned(),
                 pages: self.pdf_pages(path)?,
             },
+            FileKind::Code if name.to_ascii_lowercase().ends_with(".ipynb") => {
+                if size > crate::notebook::MAX_NOTEBOOK_BYTES {
+                    return Ok(too_large(size));
+                }
+                // A file that is not really a notebook still shows as JSON text.
+                match crate::notebook::preview(&entry.abs) {
+                    Ok(preview) => preview,
+                    Err(_) => text_or_hex(&entry.abs)?,
+                }
+            }
             FileKind::Note | FileKind::Text | FileKind::Code | FileKind::Bib => {
                 text_or_hex(&entry.abs)?
             }

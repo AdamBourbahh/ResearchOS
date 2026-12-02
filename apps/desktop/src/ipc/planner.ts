@@ -11,6 +11,7 @@ import type { PlannerTask } from "../bindings/PlannerTask";
 import type { QuickTask } from "../bindings/QuickTask";
 import type { ScheduleBlock } from "../bindings/ScheduleBlock";
 import type { Subject } from "../bindings/Subject";
+import type { SubjectCatalog } from "../bindings/SubjectCatalog";
 import type { TaskBucket } from "../bindings/TaskBucket";
 import type { TaskQuery } from "../bindings/TaskQuery";
 import type { TaskStatus } from "../bindings/TaskStatus";
@@ -31,6 +32,9 @@ export const plannerQuickParse = (text: string) => call<QuickTask>("planner_quic
 export const plannerQuickAdd = (workspace: Ws, text: string) => call<PlannerTask>("planner_quick_add", { workspace, text });
 export const plannerSubjects = (workspace: Ws) => call<Subject[]>("planner_subjects", { workspace });
 export const plannerSubjectsSave = (workspace: Ws, subjects: Subject[]) => call<Subject[]>("planner_subjects_save", { workspace, subjects });
+/** Every subject and its groups; the same in all workspaces (the shared planner in the library). */
+export const plannerCatalog = () => call<SubjectCatalog>("planner_catalog");
+export const plannerCatalogSave = (catalog: SubjectCatalog) => call<SubjectCatalog>("planner_catalog_save", { catalog });
 /** `weekStart` is the Monday, `YYYY-MM-DD`; covers every workspace. */
 export const plannerWeek = (weekStart: string) => call<BlockOccurrence[]>("planner_week", { weekStart });
 /** Rejects with IpcError code `conflict` when the block overlaps another one. */

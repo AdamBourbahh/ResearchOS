@@ -1119,6 +1119,7 @@ dependencies = [
 name = "core-storage"
 version = "0.3.0"
 dependencies = [
+ "base64 0.22.1",
  "blake3",
  "core-domain",
  "core-parse",

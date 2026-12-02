@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportReport } from "../../bindings/ImportReport";
 
-const ipc = vi.hoisted(() => ({ pickLockedInJson: vi.fn(), plannerImportLockedin: vi.fn(), plannerSubjects: vi.fn() }));
+const ipc = vi.hoisted(() => ({ pickLockedInJson: vi.fn(), plannerImportLockedin: vi.fn(), plannerSubjects: vi.fn(), plannerCatalog: vi.fn(), plannerCatalogSave: vi.fn() }));
 vi.mock("../../ipc/planner", () => ipc);
 
 import { onPlannerChange } from "../../lib/planner/sync";
@@ -14,6 +14,7 @@ const report = (o: Partial<ImportReport> = {}): ImportReport => ({ dryRun: true,
 beforeEach(() => {
   Object.values(ipc).forEach((f) => f.mockReset());
   ipc.plannerSubjects.mockResolvedValue([]);
+  ipc.plannerCatalog.mockResolvedValue({ subjects: [], groups: [] });
   useToasts.setState({ toasts: [] });
 });
 

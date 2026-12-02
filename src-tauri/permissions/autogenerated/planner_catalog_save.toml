@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-planner-catalog-save"
+description = "Enables the planner_catalog_save command without any pre-configured scope."
+commands.allow = ["planner_catalog_save"]
+
+[[permission]]
+identifier = "deny-planner-catalog-save"
+description = "Denies the planner_catalog_save command without any pre-configured scope."
+commands.deny = ["planner_catalog_save"]

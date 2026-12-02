@@ -15,6 +15,7 @@ import { workbenchVisible } from "../lib/workbenchVisibility";
 import { BacklinksIcon, BookIcon, CloseIcon, FitIcon, PinIcon, PlusIcon, SearchIcon } from "./Icons";
 
 const NoteEditor = lazy(() => import("./NoteEditor"));
+const NoteReader = lazy(() => import("./NoteReader"));
 const GraphPane = lazy(() => import("./GraphPane"));
 const LabPane = lazy(() => import("./lab/LabPane"));
 const LiteraturePane = lazy(() => import("./literature/LiteraturePane"));
@@ -28,12 +29,13 @@ const SchedulePane = lazy(() => import("./planner/SchedulePane"));
 const FocusPane = lazy(() => import("./planner/FocusPane"));
 const GradesPane = lazy(() => import("./planner/GradesPane"));
 const SettingsPane = lazy(() => import("./planner/SettingsPane"));
+const SubjectsPane = lazy(() => import("./planner/SubjectsPane"));
 
 const FilesPane = lazy(() => import("./files/FilesPane"));
 const FileViewer = lazy(() => import("./files/FileViewer"));
 const InboxPane = lazy(() => import("./inbox/InboxPane"));
 
-const PLANNER_TITLE: Record<PlannerKind, string> = { today: "Today", tasks: "Tasks", schedule: "Schedule", focus: "Focus", grades: "Grades", settings: "Settings", files: "Files", inbox: "Inbox" };
+const PLANNER_TITLE: Record<PlannerKind, string> = { today: "Today", tasks: "Tasks", schedule: "Schedule", focus: "Focus", grades: "Grades", subjects: "Subjects", settings: "Settings", files: "Files", inbox: "Inbox" };
 const isPlanner = (kind: string | undefined): kind is PlannerKind => PLANNER_KINDS.some((k) => k === kind);
 
 export function PaneTree() {
@@ -76,6 +78,7 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
   const graphNote = usePanes((s) => (content?.kind === "graph" && content.scope.type === "local" ? s.contents[content.scope.note] : undefined));
   const status = useDocStatus((s) => s.byLeaf[leaf.id] ?? "clean");
   const backlinks = useUi((s) => s.backlinksOpen);
+  const reading = useUi((s) => !!s.reading[leaf.id]);
   const focus = usePanes((s) => s.focus);
   const close = usePanes((s) => s.close);
 
@@ -114,6 +117,18 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
                 <FitIcon />
               </button>
             </>
+          )}
+          {note && (
+            <button
+              type="button"
+              aria-label="Toggle reading view"
+              aria-pressed={reading}
+              title={`${reading ? "Edit" : "Reading view"} (${formatShortcut("Ctrl+Shift+M")})`}
+              className={`${headBtn} ${reading ? "text-accent" : ""}`}
+              onClick={() => useUi.getState().toggleReading(leaf.id)}
+            >
+              <BookIcon />
+            </button>
           )}
           {note && workbenchVisible.agent && (
             <button
@@ -156,6 +171,8 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
           <Suspense fallback={<Loading />}><FocusPane /></Suspense>
         ) : content?.kind === "grades" ? (
           <Suspense fallback={<Loading />}><GradesPane /></Suspense>
+        ) : content?.kind === "subjects" ? (
+          <Suspense fallback={<Loading />}><SubjectsPane /></Suspense>
         ) : content?.kind === "settings" ? (
           <Suspense fallback={<Loading />}><SettingsPane /></Suspense>
         ) : content?.kind === "files" ? (
@@ -182,7 +199,9 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
           </Suspense>
         ) : note ? (
           <Suspense fallback={<Loading />}>
-            <NoteEditor key={`${leaf.id}:${note.id}`} leafId={leaf.id} content={note} />
+            {reading
+              ? <NoteReader key={`${leaf.id}:${note.id}`} leafId={leaf.id} note={note} />
+              : <NoteEditor key={`${leaf.id}:${note.id}`} leafId={leaf.id} content={note} />}
           </Suspense>
         ) : error ? (
           <p className="px-4 py-3 text-sm text-err">{error}</p>

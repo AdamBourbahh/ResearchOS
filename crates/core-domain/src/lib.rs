@@ -64,11 +64,12 @@ pub const SCHEMA_VERSION: u32 = 9;
 
 pub use files::{
     ARCHIVE_PREVIEW_ENTRIES, ArchiveEntry, DuplicateGroup, FileEntry, FileKind, FileListQuery,
-    FileOp, FileOpResult, FilePreview, FileTo, InboxCapture, InboxItem, InboxSource, TagCount,
+    FileOp, FileOpResult, FilePreview, FileTo, InboxCapture, InboxItem, InboxSource,
+    NOTEBOOK_MAX_CELLS, NotebookCell, NotebookCellKind, NotebookOutput, TagCount,
 };
 pub use planner::{
     BlockKind, BlockOccurrence, ChecklistItem, Component, DayMinutes, FocusSession, FocusStats,
     Grade, GradeSummary, ImportReport, NeededGrade, NeededStatus, NotifySettings, PlannerTask,
-    QuickTask, ScheduleBlock, Subject, TaskBucket, TaskGroup, TaskKind, TaskPriority, TaskQuery,
-    TaskStatus, TaskUpsert, TodayView,
+    QuickTask, SUBJECT_GROUP_DEPTH, ScheduleBlock, Subject, SubjectCatalog, SubjectGroup,
+    TaskBucket, TaskGroup, TaskKind, TaskPriority, TaskQuery, TaskStatus, TaskUpsert, TodayView,
 };

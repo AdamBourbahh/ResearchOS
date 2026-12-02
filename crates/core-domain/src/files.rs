@@ -77,6 +77,14 @@ pub enum FilePreview {
         /// Number of entries in the archive.
         total: u32,
     },
+    /// A Jupyter notebook (nbformat 4): cells with their saved outputs.
+    Notebook {
+        /// Kernel language (`python`, `julia`, `r`...).
+        language: Option<String>,
+        cells: Vec<NotebookCell>,
+        /// More than `NOTEBOOK_MAX_CELLS` cells; the rest are not shown.
+        truncated: bool,
+    },
     /// Hex dump of the first bytes of a binary file nothing else can show.
     Hex {
         text: String,
@@ -97,6 +105,54 @@ pub enum FilePreview {
     },
     Unsupported {
         kind: FileKind,
+    },
+}
+
+/// Notebook previews show at most this many cells.
+pub const NOTEBOOK_MAX_CELLS: usize = 2_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NotebookCellKind {
+    Markdown,
+    Code,
+    Raw,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NotebookCell {
+    pub kind: NotebookCellKind,
+    pub source: String,
+    pub execution_count: Option<u32>,
+    pub outputs: Vec<NotebookOutput>,
+}
+
+/// One saved output of a code cell, reduced to what the viewer can show safely (no HTML or
+/// JavaScript: rich outputs fall back to their plain-text form).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export)]
+pub enum NotebookOutput {
+    Text {
+        text: String,
+        /// `stdout` / `stderr` for stream outputs.
+        stream: Option<String>,
+    },
+    /// PNG/JPEG/GIF/SVG as a `data:` URL.
+    Image {
+        url: String,
+    },
+    Markdown {
+        text: String,
+    },
+    Error {
+        name: String,
+        value: String,
+        /// Traceback without terminal colour codes.
+        traceback: String,
     },
 }
 

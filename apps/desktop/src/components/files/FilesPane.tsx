@@ -167,7 +167,7 @@ export default function FilesPane() {
           <button type="button" data-testid="files-move" className={btn} title="Move to… (F6)" disabled={busy || !enabledFor("move", targets)} onClick={() => act("move")}>Move to…</button>
           <button type="button" data-testid="files-copy" className={btn} title="Copy to… (F5)" disabled={busy || !enabledFor("copy", targets)} onClick={() => act("copy")}>Copy to…</button>
           <button type="button" data-testid="files-tags" className={btn} title="Tags (T)" disabled={busy || !enabledFor("tags", targets)} onClick={() => act("tags")}>Tags…</button>
-          <button type="button" data-testid="files-reveal" className={btn} disabled={!enabledFor("reveal", targets)} onClick={() => act("reveal")}>Reveal in Explorer</button>
+          <button type="button" data-testid="files-reveal" className={btn} disabled={!enabledFor("reveal", targets)} onClick={() => act("reveal")}>Show in folder</button>
           <button type="button" data-testid="files-open-external" className={btn} disabled={!enabledFor("openExternal", targets)} onClick={() => act("openExternal")}>Open with default app</button>
           <button type="button" data-testid="files-trash" className={`${btn} ml-auto hover:text-err`} title="Move to Recycle Bin (Delete)" disabled={busy || !enabledFor("trash", targets)} onClick={() => act("trash")}>Move to Recycle Bin</button>
         </PaneBar>

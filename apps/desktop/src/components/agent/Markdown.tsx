@@ -24,7 +24,16 @@ function Tex({ body, display }: { body: string; display: boolean }) {
   );
 }
 
-function inline(nodes: Inline[]): ReactNode {
+/** Optional hooks for documents (notes, files): resolve relative images, follow [[links]]. */
+export interface MarkdownOptions {
+  /** URL to load an image `src` from, or null to show its alt text. */
+  resolveImage?: (src: string) => string | null;
+  onWikilink?: (target: string) => void;
+}
+
+const NO_OPTIONS: MarkdownOptions = {};
+
+function inline(nodes: Inline[], o: MarkdownOptions = NO_OPTIONS): ReactNode {
   return nodes.map((n, i) => {
     switch (n.t) {
       case "text":
@@ -32,11 +41,23 @@ function inline(nodes: Inline[]): ReactNode {
       case "code":
         return <code key={i} className="rounded bg-bg px-1 py-px font-mono text-[0.92em]">{n.v}</code>;
       case "strong":
-        return <strong key={i} className="font-semibold">{inline(n.c)}</strong>;
+        return <strong key={i} className="font-semibold">{inline(n.c, o)}</strong>;
       case "em":
-        return <em key={i}>{inline(n.c)}</em>;
+        return <em key={i}>{inline(n.c, o)}</em>;
+      case "del":
+        return <del key={i} className="text-dim">{inline(n.c, o)}</del>;
       case "link":
-        return <a key={i} href={n.href} target="_blank" rel="noreferrer noopener" className="text-accent underline decoration-accent/40 underline-offset-2">{inline(n.c)}</a>;
+        return <a key={i} href={n.href} target="_blank" rel="noreferrer noopener" className="text-accent underline decoration-accent/40 underline-offset-2">{inline(n.c, o)}</a>;
+      case "image": {
+        const url = o.resolveImage?.(n.src) ?? (/^data:image\//.test(n.src) ? n.src : null);
+        return url
+          ? <img key={i} src={url} alt={n.alt} className="my-1 inline-block max-h-[70vh] max-w-full rounded" />
+          : <span key={i} className="text-dim">[image: {n.alt || n.src}]</span>;
+      }
+      case "wikilink":
+        return o.onWikilink
+          ? <button key={i} type="button" className="text-accent underline decoration-accent/40 underline-offset-2" onClick={() => o.onWikilink?.(n.target)}>{n.label}</button>
+          : <span key={i} className="text-accent">{n.label}</span>;
       case "math":
         return <Tex key={i} body={n.v} display={n.display} />;
     }
@@ -75,29 +96,53 @@ function CodeBlock({ lang, v, open }: { lang: string; v: string; open: boolean }
   );
 }
 
-const HEADING = ["text-lg", "text-base", "text-base", "text-sm"] as const;
+const HEADING = ["text-lg", "text-base", "text-base", "text-sm", "text-sm", "text-sm"] as const;
 
-function block(b: Block, i: number): ReactNode {
+function block(b: Block, i: number, o: MarkdownOptions): ReactNode {
   switch (b.t) {
     case "p":
-      return <p key={i} className="whitespace-pre-wrap">{inline(b.c)}</p>;
+      return <p key={i} className="whitespace-pre-wrap">{inline(b.c, o)}</p>;
     case "h":
-      return <p key={i} className={`mt-1 font-semibold ${HEADING[b.level - 1]}`}>{inline(b.c)}</p>;
+      return <p key={i} role="heading" aria-level={b.level} className={`mt-1 font-semibold ${HEADING[b.level - 1]}`}>{inline(b.c, o)}</p>;
     case "code":
       return <CodeBlock key={i} lang={b.lang} v={b.v} open={b.open} />;
     case "ul":
-      return <ul key={i} className="list-disc pl-5">{b.items.map((c, j) => <li key={j}>{inline(c)}</li>)}</ul>;
+      return (
+        <ul key={i} className={b.checks ? "pl-1" : "list-disc pl-5"}>
+          {b.items.map((c, j) => {
+            const check = b.checks?.[j] ?? null;
+            return (
+              <li key={j} className={check === null ? undefined : "flex items-baseline gap-1.5"}>
+                {check !== null && <input type="checkbox" checked={check} readOnly aria-label={check ? "Done" : "Not done"} className="accent-[var(--color-accent)]" />}
+                <span className={check ? "text-dim line-through" : undefined}>{inline(c, o)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      );
     case "ol":
-      return <ol key={i} className="list-decimal pl-5">{b.items.map((c, j) => <li key={j}>{inline(c)}</li>)}</ol>;
+      return <ol key={i} className="list-decimal pl-5">{b.items.map((c, j) => <li key={j}>{inline(c, o)}</li>)}</ol>;
+    case "table":
+      return (
+        <div key={i} className="overflow-x-auto">
+          <table className="border-collapse text-sm">
+            <thead><tr>{b.head.map((c, j) => <th key={j} style={{ textAlign: b.align[j] ?? "left" }} className="border border-line px-2 py-1 font-semibold">{inline(c, o)}</th>)}</tr></thead>
+            <tbody>{b.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} style={{ textAlign: b.align[j] ?? "left" }} className="border border-line px-2 py-1 align-top">{inline(c, o)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      );
+    case "hr":
+      return <hr key={i} className="my-1 border-line" />;
     case "quote":
-      return <blockquote key={i} className="whitespace-pre-wrap border-l-2 border-line-strong pl-2.5 text-dim">{inline(b.c)}</blockquote>;
+      return <blockquote key={i} className="whitespace-pre-wrap border-l-2 border-line-strong pl-2.5 text-dim">{inline(b.c, o)}</blockquote>;
     case "math":
       return <Tex key={i} body={b.v} display />;
   }
 }
 
-/** Chat-bubble Markdown; the tree is built from data so nothing is injected as HTML. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+/** Markdown from data (nothing is injected as HTML): chat bubbles, reading views, notebooks. */
+export const Markdown = memo(function Markdown({ text, options }: { text: string; options?: MarkdownOptions }) {
   const blocks = useMemo(() => parseBlocks(text), [text]);
-  return <div className="selectable flex flex-col gap-1.5 break-words leading-relaxed">{blocks.map(block)}</div>;
+  const o = options ?? NO_OPTIONS;
+  return <div className="selectable flex flex-col gap-1.5 break-words leading-relaxed">{blocks.map((b, i) => block(b, i, o))}</div>;
 });

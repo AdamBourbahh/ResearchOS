@@ -1,13 +1,16 @@
 //! Planner data files of one workspace: `planner/{subjects,schedule,grades}.yaml` (atomic,
 //! stable order) and the append-only `.researchos/focus.jsonl`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use core_domain::WorkspaceId;
-use core_domain::planner::{FocusSession, Grade, GradeSummary, ScheduleBlock, Subject};
+use core_domain::planner::{
+    FocusSession, Grade, GradeSummary, SUBJECT_GROUP_DEPTH, ScheduleBlock, Subject, SubjectCatalog,
+    SubjectGroup,
+};
 use core_planner::schedule::{self, Conflict};
 use core_planner::{focus, grades};
 use serde::{Deserialize, Serialize};
@@ -27,6 +30,16 @@ fn focus_path(root: &Path) -> PathBuf {
 #[serde(default)]
 struct SubjectsFile {
     subjects: Vec<Subject>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    groups: Vec<GroupEntry>,
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct GroupEntry {
+    name: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    subjects: Vec<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -96,9 +109,8 @@ fn valid_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Replace the subject list. Names are trimmed, non-empty and unique (case-insensitively);
-/// colors are `#rrggbb`. Renaming does not rewrite tasks that reference the old name.
-pub fn save_subjects(root: &Path, subjects: Vec<Subject>) -> Result<Vec<Subject>> {
+/// Names are trimmed, non-empty and unique (case-insensitively); colors are `#rrggbb`.
+fn clean_subjects(subjects: Vec<Subject>) -> Result<Vec<Subject>> {
     let mut seen = HashSet::new();
     let mut clean = Vec::with_capacity(subjects.len());
     for s in subjects {
@@ -118,14 +130,199 @@ pub fn save_subjects(root: &Path, subjects: Vec<Subject>) -> Result<Vec<Subject>
         });
     }
     sort_subjects(&mut clean);
+    Ok(clean)
+}
+
+/// `University / 2nd  year` -> `University/2nd year`; `None` when a level is empty, longer
+/// than 60 characters or the path is deeper than [`SUBJECT_GROUP_DEPTH`].
+fn clean_group_path(path: &str) -> Option<String> {
+    let levels: Vec<String> = path
+        .split('/')
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    let ok = !levels.is_empty()
+        && levels.len() <= SUBJECT_GROUP_DEPTH
+        && levels
+            .iter()
+            .all(|l| !l.is_empty() && l.chars().count() <= 60 && !l.chars().any(char::is_control));
+    ok.then(|| levels.join("/"))
+}
+
+/// Groups with every parent listed, member names matched to existing subjects (each subject
+/// in its first group only), sorted by path. Invalid paths fail when `strict`, else are
+/// dropped (a hand-edited file never makes the subjects unreadable).
+fn normalize_groups(
+    entries: Vec<(String, Vec<String>)>,
+    subjects: &[Subject],
+    strict: bool,
+) -> Result<Vec<SubjectGroup>> {
+    let mut groups: BTreeMap<String, SubjectGroup> = BTreeMap::new();
+    let mut placed = HashSet::new();
+    for (raw, members) in entries {
+        let Some(path) = clean_group_path(&raw) else {
+            if strict {
+                return invalid(format!(
+                    "group {raw:?}: levels must be 1-60 characters, at most {SUBJECT_GROUP_DEPTH} deep"
+                ));
+            }
+            continue;
+        };
+        let mut prefix = String::new();
+        for level in path.split('/') {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(level);
+            groups
+                .entry(prefix.to_lowercase())
+                .or_insert_with(|| SubjectGroup {
+                    path: prefix.clone(),
+                    subjects: Vec::new(),
+                });
+        }
+        let group = groups
+            .get_mut(&path.to_lowercase())
+            .expect("inserted above");
+        for name in members {
+            let Some(subject) = subjects
+                .iter()
+                .find(|s| s.name.eq_ignore_ascii_case(name.trim()))
+            else {
+                continue;
+            };
+            if placed.insert(subject.name.to_lowercase()) {
+                group.subjects.push(subject.name.clone());
+            }
+        }
+    }
+    let mut out: Vec<SubjectGroup> = groups.into_values().collect();
+    for g in &mut out {
+        g.subjects.sort_by_cached_key(|n| n.to_lowercase());
+    }
+    out.sort_by(|a, b| {
+        crate::files::natural_cmp(&a.path, &b.path).then_with(|| a.path.cmp(&b.path))
+    });
+    Ok(out)
+}
+
+fn write_catalog(root: &Path, subjects: &[Subject], groups: &[SubjectGroup]) -> Result<()> {
     write_yaml(
         &planner_dir(root).join("subjects.yaml"),
         "ALL-IN-ONE planner subjects",
         &SubjectsFile {
-            subjects: clean.clone(),
+            subjects: subjects.to_vec(),
+            groups: groups
+                .iter()
+                .map(|g| GroupEntry {
+                    name: g.path.clone(),
+                    subjects: g.subjects.clone(),
+                })
+                .collect(),
         },
-    )?;
+    )
+}
+
+/// Subjects and their groups (empty when the file does not exist yet).
+pub fn get_catalog(root: &Path) -> Result<SubjectCatalog> {
+    let file = read_yaml::<SubjectsFile>(&planner_dir(root).join("subjects.yaml"))?;
+    let mut subjects = file.subjects;
+    sort_subjects(&mut subjects);
+    let entries = file
+        .groups
+        .into_iter()
+        .map(|g| (g.name, g.subjects))
+        .collect();
+    let groups = normalize_groups(entries, &subjects, false)?;
+    Ok(SubjectCatalog { groups, subjects })
+}
+
+/// Replace subjects and groups together (see [`clean_subjects`]; group paths are validated,
+/// parents added, unknown member names dropped).
+pub fn save_catalog(root: &Path, catalog: SubjectCatalog) -> Result<SubjectCatalog> {
+    let subjects = clean_subjects(catalog.subjects)?;
+    let entries = catalog
+        .groups
+        .into_iter()
+        .map(|g| (g.path, g.subjects))
+        .collect();
+    let groups = normalize_groups(entries, &subjects, true)?;
+    write_catalog(root, &subjects, &groups)?;
+    Ok(SubjectCatalog { groups, subjects })
+}
+
+/// Replace the subject list, keeping the groups (members that no longer exist are dropped).
+/// Renaming does not rewrite tasks that reference the old name.
+pub fn save_subjects(root: &Path, subjects: Vec<Subject>) -> Result<Vec<Subject>> {
+    let clean = clean_subjects(subjects)?;
+    let groups = get_catalog(root)?.groups;
+    let entries = groups.into_iter().map(|g| (g.path, g.subjects)).collect();
+    let groups = normalize_groups(entries, &clean, false)?;
+    write_catalog(root, &clean, &groups)?;
     Ok(clean)
+}
+
+const PLANNER_FILES: [&str; 3] = ["subjects.yaml", "schedule.yaml", "grades.yaml"];
+
+/// One-time move of per-workspace subjects, schedule and grades into the shared planner at
+/// `shared` (library-wide, so every workspace sees the same subjects). Does nothing and
+/// returns `false` once the shared planner has any data file. Subjects merge by name (first
+/// colour wins), groups by path; blocks and grades are all kept (clashing ids renewed). The
+/// workspace files are renamed `*.migrated.yaml`, never deleted.
+pub fn migrate_to_shared(shared: &Path, roots: &[PathBuf]) -> Result<bool> {
+    let dir = planner_dir(shared);
+    if PLANNER_FILES.iter().any(|f| dir.join(f).exists()) {
+        return Ok(false);
+    }
+    let mut subjects: Vec<Subject> = Vec::new();
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    let mut blocks: Vec<ScheduleBlock> = Vec::new();
+    let mut grades: Vec<Grade> = Vec::new();
+    let mut sources = Vec::new();
+    for root in roots {
+        let catalog = get_catalog(root)?;
+        for s in catalog.subjects {
+            if !subjects
+                .iter()
+                .any(|k| k.name.eq_ignore_ascii_case(&s.name))
+            {
+                subjects.push(s);
+            }
+        }
+        groups.extend(catalog.groups.into_iter().map(|g| (g.path, g.subjects)));
+        for mut b in get_schedule(root)? {
+            if blocks.iter().any(|k| k.id == b.id) {
+                let taken: HashSet<&str> = blocks.iter().map(|k| k.id.as_str()).collect();
+                b.id = new_id(&taken);
+            }
+            blocks.push(b);
+        }
+        for mut g in get_grades(root)? {
+            if grades.iter().any(|k| k.id == g.id) {
+                let taken: HashSet<&str> = grades.iter().map(|k| k.id.as_str()).collect();
+                g.id = new_id(&taken);
+            }
+            grades.push(g);
+        }
+        sources.extend(
+            PLANNER_FILES
+                .iter()
+                .map(|f| planner_dir(root).join(f))
+                .filter(|p| p.is_file()),
+        );
+    }
+    sort_subjects(&mut subjects);
+    let groups = normalize_groups(groups, &subjects, false)?;
+    fs::create_dir_all(&dir)?;
+    write_catalog(shared, &subjects, &groups)?;
+    save_schedule(shared, blocks)?;
+    save_grades(shared, grades)?;
+    for source in sources {
+        let target = source.with_extension("migrated.yaml");
+        if !target.exists() {
+            fs::rename(&source, &target)?;
+        }
+    }
+    Ok(true)
 }
 
 // ---------------------------------------------------------------------------------------

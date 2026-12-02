@@ -1,6 +1,9 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import type { AnchoredHighlight } from "../../bindings/AnchoredHighlight";
 import type { ArchiveEntry } from "../../bindings/ArchiveEntry";
+import type { NotebookCell } from "../../bindings/NotebookCell";
+import type { NotebookOutput } from "../../bindings/NotebookOutput";
+import { docOptions } from "../../lib/files/docLinks";
 import { latexToMarkdown } from "../../lib/files/latex";
 import { openExternal } from "../../lib/files/open";
 import { frontmatterEnd } from "../../lib/frontmatter";
@@ -22,7 +25,7 @@ export function FileBody({ path, name, view, size }: { path: string; name: strin
   switch (view.view) {
     case "text":
       if (view.language === "markdown" || view.language === "latex")
-        return <RenderedText text={view.text} latex={view.language === "latex"} truncated={view.truncated} pane={pane} />;
+        return <RenderedText path={path} text={view.text} latex={view.language === "latex"} truncated={view.truncated} pane={pane} />;
       return (
         <div className={pane ? "h-full overflow-auto" : undefined}>
           {view.extracted && <p className="px-3 pt-2 text-2xs text-faint">Extracted text</p>}
@@ -37,6 +40,8 @@ export function FileBody({ path, name, view, size }: { path: string; name: strin
           <pre aria-label="Hex preview" className="selectable overflow-auto whitespace-pre px-3 py-2 font-mono text-xs leading-5 text-dim">{view.text}</pre>
         </div>
       );
+    case "notebook":
+      return <NotebookView path={path} language={view.language} cells={view.cells} truncated={view.truncated} pane={pane} />;
     case "image":
       return <ImagePreview url={view.url} name={name} width={view.width} height={view.height} pane={pane} />;
     case "archive":
@@ -73,13 +78,14 @@ export function FileBody({ path, name, view, size }: { path: string; name: strin
 }
 
 /** Markdown and LaTeX open rendered (KaTeX math), with the source one click away. */
-function RenderedText({ text, latex, truncated, pane }: { text: string; latex: boolean; truncated: boolean; pane: boolean }) {
+function RenderedText({ path, text, latex, truncated, pane }: { path: string; text: string; latex: boolean; truncated: boolean; pane: boolean }) {
   const [source, setSource] = useState(false);
   const markdown = useMemo(() => {
     if (latex) return latexToMarkdown(text);
     const end = frontmatterEnd(text);
     return end === null ? text : text.slice(end);
   }, [text, latex]);
+  const options = useMemo(() => docOptions(path), [path]);
   return (
     <div className={pane ? "flex h-full min-h-0 flex-col" : undefined}>
       <div role="toolbar" aria-label="Document view" className="flex shrink-0 items-center gap-1 px-3 pt-2 text-xs">
@@ -92,13 +98,67 @@ function RenderedText({ text, latex, truncated, pane }: { text: string; latex: b
           <pre aria-label="Text preview" className="selectable overflow-auto whitespace-pre px-3 py-2 font-mono text-xs leading-5 text-fg">{text}</pre>
         ) : (
           <article aria-label="Rendered document" className={`px-4 py-3 text-sm ${pane ? "mx-auto max-w-3xl" : ""}`}>
-            <Suspense fallback={<Loading />}><Markdown text={markdown} /></Suspense>
+            <Suspense fallback={<Loading />}><Markdown text={markdown} options={options} /></Suspense>
           </article>
         )}
         {truncated && <p className="px-3 pb-2 text-2xs text-warn">Preview truncated. Open the file with its default app to see everything.</p>}
       </div>
     </div>
   );
+}
+
+/** Jupyter notebook: Markdown cells rendered, code cells with their saved outputs (read-only). */
+function NotebookView({ path, language, cells, truncated, pane }: { path: string; language: string | null; cells: NotebookCell[]; truncated: boolean; pane: boolean }) {
+  const options = useMemo(() => docOptions(path), [path]);
+  return (
+    <div className={pane ? "h-full overflow-auto" : undefined}>
+      <p className={`${mono} px-4 pt-2 text-2xs text-faint`}>Jupyter notebook{language ? ` · ${language}` : ""} · {cells.length} cells · read-only, saved outputs</p>
+      <div className={`grid gap-3 px-4 py-3 ${pane ? "mx-auto max-w-4xl" : ""}`} aria-label="Notebook cells">
+        {cells.map((cell, i) => <NotebookCellView key={i} cell={cell} options={options} />)}
+        {cells.length === 0 && <p className="text-sm text-faint">This notebook has no cells.</p>}
+        {truncated && <p className="text-2xs text-warn">Only the first cells are shown.</p>}
+      </div>
+    </div>
+  );
+}
+
+function NotebookCellView({ cell, options }: { cell: NotebookCell; options: ReturnType<typeof docOptions> }) {
+  if (cell.kind === "markdown") {
+    return <article className="text-sm"><Suspense fallback={<Loading />}><Markdown text={cell.source} options={options} /></Suspense></article>;
+  }
+  if (cell.kind === "raw") return <pre className="selectable whitespace-pre-wrap font-mono text-xs text-dim">{cell.source}</pre>;
+  return (
+    <section aria-label="Code cell" className="grid gap-1">
+      <div className="flex gap-2">
+        <span className={`${mono} w-12 shrink-0 pt-2 text-right text-2xs text-faint`}>[{cell.executionCount ?? " "}]</span>
+        <pre className="selectable min-w-0 flex-1 overflow-x-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-xs leading-5 text-fg">{cell.source}</pre>
+      </div>
+      {cell.outputs.map((o, j) => (
+        <div key={j} className="flex gap-2">
+          <span className="w-12 shrink-0" />
+          <div className="min-w-0 flex-1"><NotebookOutputView output={o} options={options} /></div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function NotebookOutputView({ output, options }: { output: NotebookOutput; options: ReturnType<typeof docOptions> }) {
+  switch (output.type) {
+    case "text":
+      return <pre className={`selectable max-h-96 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 ${output.stream === "stderr" ? "text-warn" : "text-dim"}`}>{output.text}</pre>;
+    case "image":
+      return <img src={output.url} alt="Cell output" className="max-w-full rounded bg-white" />;
+    case "markdown":
+      return <div className="text-sm"><Suspense fallback={<Loading />}><Markdown text={output.text} options={options} /></Suspense></div>;
+    case "error":
+      return (
+        <div role="alert" className="rounded-md border border-err/40 bg-err/5 px-3 py-2">
+          <p className="font-mono text-xs font-semibold text-err">{output.name}: {output.value}</p>
+          {output.traceback && <pre className="selectable mt-1 max-h-72 overflow-auto whitespace-pre-wrap font-mono text-2xs text-dim">{output.traceback}</pre>}
+        </div>
+      );
+  }
 }
 
 const NO_HIGHLIGHTS: AnchoredHighlight[] = [];

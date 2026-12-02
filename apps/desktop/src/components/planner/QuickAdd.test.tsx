@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const ipc = vi.hoisted(() => ({ plannerQuickParse: vi.fn(), plannerQuickAdd: vi.fn(), plannerTaskSetStatus: vi.fn(), plannerSubjects: vi.fn() }));
+const ipc = vi.hoisted(() => ({ plannerQuickParse: vi.fn(), plannerQuickAdd: vi.fn(), plannerTaskSetStatus: vi.fn(), plannerSubjects: vi.fn(), plannerCatalog: vi.fn(), plannerCatalogSave: vi.fn() }));
 vi.mock("../../ipc/planner", () => ipc);
 vi.mock("../../ipc/search", () => ({ searchQuery: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../ipc/notes", () => ({ noteRead: vi.fn(), notesList: vi.fn() }));
@@ -17,6 +17,7 @@ const parsed = { title: "Practice 2", due: "2025-03-07", dueTime: "18:00", subje
 
 beforeEach(() => {
   Object.values(ipc).forEach((f) => f.mockReset());
+  ipc.plannerCatalog.mockResolvedValue({ subjects: [], groups: [] });
   ipc.plannerQuickParse.mockResolvedValue(parsed);
   ipc.plannerQuickAdd.mockResolvedValue(task({ title: "Practice 2", due: "2025-03-07" }));
   ipc.plannerTaskSetStatus.mockResolvedValue(task());

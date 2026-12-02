@@ -31,7 +31,7 @@ export default function FileViewer({ path, fileKind }: { path: string; fileKind:
       <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-1.5 text-xs">
         <span className="min-w-0 flex-1 truncate font-mono text-faint" title={path}>{path}</span>
         <button type="button" className={btn} onClick={() => openExternal(path)}>Open with default app</button>
-        <button type="button" className={btn} onClick={() => revealInExplorer(path)}>Reveal</button>
+        <button type="button" className={btn} onClick={() => revealInExplorer(path)}>Show in folder</button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {load.state === "loading" ? <Loading /> : load.state === "error" ? (

@@ -4,7 +4,7 @@ import type { ScheduleBlock } from "../../bindings/ScheduleBlock";
 import { WEEKDAYS, toMinutes } from "../../lib/planner/dates";
 import { useSubjects } from "../../stores/subjects";
 import { Segmented } from "../Segmented";
-import { btn, btnPrimary, field } from "./ui";
+import { ManageSubjectsLink, SubjectOptions, btn, btnPrimary, field } from "./ui";
 
 interface Props {
   block: ScheduleBlock;
@@ -47,8 +47,9 @@ export function BlockDialog({ block, existing, onSave, onDelete, onClose }: Prop
           <label className={lab}>Subject
             <select value={b.subject ?? ""} onChange={(e) => set("subject", e.target.value || null)} className={field}>
               <option value="">None</option>
-              {names.map((n) => <option key={n} value={n}>{n}</option>)}
+              <SubjectOptions names={names} />
             </select>
+            <ManageSubjectsLink />
           </label>
           <label className={lab}>Component
             <select value={b.component ?? ""} onChange={(e) => set("component", (e.target.value || null) as Component | null)} className={field}>

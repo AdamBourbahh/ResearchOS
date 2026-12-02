@@ -4,10 +4,10 @@ import type { GradeSummary } from "../../bindings/GradeSummary";
 import { DEFAULT_TARGETS, STATUS_LABEL, STATUS_TONE, fmtGrade, fmtPct, fmtTarget, neededText, parseTarget } from "../../lib/planner/gradeFormat";
 import { subjectColor } from "../../lib/planner/subjects";
 import { useGrades } from "../../stores/grades";
+import { usePanes } from "../../stores/panes";
 import { useSubjects } from "../../stores/subjects";
 import { EditIcon, PlusIcon, TrashIcon } from "../Icons";
 import { GradeEditor } from "./GradeEditor";
-import { SubjectManager } from "./SubjectManager";
 import { Empty, Loading, btn, field, iconBtn, mono } from "./ui";
 
 export default function GradesPane() {
@@ -17,7 +17,6 @@ export default function GradesPane() {
   const loading = useGrades((s) => s.loading);
   const subjects = useSubjects((s) => s.subjects);
   const loaded = useSubjects((s) => s.loaded);
-  const [managing, setManaging] = useState(false);
 
   useEffect(() => {
     void useGrades.getState().load();
@@ -46,18 +45,17 @@ export default function GradesPane() {
             );
           })}
         </ul>
-        <button type="button" className={`${btn} m-2`} onClick={() => setManaging(true)}>Manage subjects</button>
+        <button type="button" className={`${btn} m-2`} onClick={() => usePanes.getState().showPlanner("subjects")}>Add or group subjects</button>
       </nav>
       <div className="min-w-0 flex-1 overflow-auto">
         {current ? (
           <SubjectDetail key={current} subject={current} grades={grades.filter((g) => g.subject === current)} summary={summaries.find((s) => s.subject === current) ?? null} />
         ) : (
           <Empty title="No subjects yet" hint="Add the subjects you are graded in, then record each grade with its weight.">
-            <button type="button" className={`${btn} mt-1`} onClick={() => setManaging(true)}>Add subjects</button>
+            <button type="button" className={`${btn} mt-1`} onClick={() => usePanes.getState().showPlanner("subjects")}>Add subjects</button>
           </Empty>
         )}
       </div>
-      {managing && <SubjectManager onClose={() => setManaging(false)} />}
     </div>
   );
 }

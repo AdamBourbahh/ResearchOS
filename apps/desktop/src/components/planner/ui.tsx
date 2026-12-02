@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { useSubjects } from "../../stores/subjects";
 import { useWorkspace } from "../../stores/workspace";
-import { subjectColor } from "../../lib/planner/subjects";
+import { subjectColor, subjectOptions } from "../../lib/planner/subjects";
+import { usePanes } from "../../stores/panes";
 
 export const field = "min-w-0 rounded border border-line-strong bg-bg px-2 py-1 text-sm outline-none focus:border-accent disabled:opacity-50";
 export const btn = "rounded border border-line-strong px-2.5 py-1 text-sm text-dim hover:bg-hover hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent";
@@ -28,10 +29,13 @@ export function SubjectChip({ name }: { name: string | null | undefined }) {
 }
 
 /** Shown only when more than one workspace is registered, so single-workspace use stays quiet. */
+/** Pseudo workspace of the library-wide planner (subjects, schedule, grades); never badged. */
+export const SHARED_PLANNER_ID = "shared-planner";
+
 export function WorkspaceBadge({ id }: { id: string }) {
   const recents = useWorkspace((s) => s.recents);
   const available = recents.filter((w) => w.available);
-  if (available.length < 2) return null;
+  if (available.length < 2 || id === SHARED_PLANNER_ID) return null;
   const name = recents.find((w) => w.id === id)?.name ?? id;
   return <span className="max-w-[9rem] shrink-0 truncate rounded-sm bg-raised px-1.5 py-px text-2xs text-faint" title={`Workspace: ${name}`}>{name}</span>;
 }
@@ -56,4 +60,27 @@ export function Empty({ title, hint, children }: { title: string; hint?: string;
 
 export function Loading({ text = "Loading…" }: { text?: string }) {
   return <p className="px-4 py-3 text-sm text-faint">{text}</p>;
+}
+
+/** `<option>`s for subject names, under an `<optgroup>` per subject group. */
+export function SubjectOptions({ names }: { names: readonly string[] }) {
+  const groups = useSubjects((s) => s.groups);
+  return (
+    <>
+      {subjectOptions(names, groups).map((g) =>
+        g.label
+          ? <optgroup key={g.label} label={g.label}>{g.names.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>
+          : g.names.map((n) => <option key={n} value={n}>{n}</option>),
+      )}
+    </>
+  );
+}
+
+/** Small link next to subject pickers: opens the Subjects pane. */
+export function ManageSubjectsLink() {
+  return (
+    <button type="button" className="justify-self-start text-2xs text-accent hover:underline" onClick={() => usePanes.getState().showPlanner("subjects")}>
+      Add or group subjects…
+    </button>
+  );
 }

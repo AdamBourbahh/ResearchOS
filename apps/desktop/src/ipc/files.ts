@@ -22,6 +22,8 @@ export const filesDuplicates = () => call<DuplicateGroup[]>("files_duplicates");
 export const filesReveal = (path: string) => call<void>("files_reveal", { path });
 /** Open with the default OS application. */
 export const filesOpenExternal = (path: string) => call<void>("files_open_external", { path });
+/** Every non-note file of the workspace, for the note tree (sorted by path). */
+export const filesTree = () => call<FileEntry[]>("files_tree");
 /** Any workspace PDF for the PDF reader; ranges/close use `pdfRange`/`pdfClose`. */
 export const filesPdfOpen = (path: string) => call<PdfAsset>("files_pdf_open", { path });
 

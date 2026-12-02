@@ -1,11 +1,14 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { runCommand } from "../actions";
+import type { FileEntry as WorkspaceFile } from "../bindings/FileEntry";
 import type { NoteFileOperation } from "../bindings/NoteFileOperation";
 import type { NoteSummary } from "../bindings/NoteSummary";
+import { filesTree } from "../ipc/files";
 import { noteFolderCreate, noteFolders } from "../ipc/notes";
 import { formatShortcut } from "../keymap";
 import { subscribeApp } from "../lib/bus";
+import { openExternal, revealInExplorer } from "../lib/files/open";
 import { relTime } from "../lib/format";
 import { changeNoteFiles } from "../lib/noteFileActions";
 import { findLeaf } from "../lib/paneTree";
@@ -13,6 +16,7 @@ import { usePanes } from "../stores/panes";
 import { reportError } from "../stores/toast";
 import { useUi } from "../stores/ui";
 import { useWorkspace } from "../stores/workspace";
+import { KindIcon } from "./files/KindIcon";
 import { ChevronIcon, FolderIcon, PlusIcon } from "./Icons";
 import { nameOf, NoteFileDialog, NoteFileMenu, parentOf, within, type FileDialog, type FileEntry, type FileMenuAction } from "./NoteFileControls";
 
@@ -23,41 +27,55 @@ interface Folder {
   path: string;
   children: Map<string, Folder>;
   notes: NoteSummary[];
+  files: WorkspaceFile[];
 }
 
 type Row =
   | { kind: "folder"; path: string; label: string; depth: number; expandable: boolean }
-  | { kind: "note"; note: NoteSummary; depth: number };
+  | { kind: "note"; note: NoteSummary; depth: number }
+  | { kind: "file"; file: WorkspaceFile; depth: number };
 
-const rowKey = (row: Row) => row.kind === "folder" ? `folder:${row.path}` : `note:${row.note.id}`;
-const fileEntry = (row: Row): FileEntry => row.kind === "folder" ? { path: row.path, directory: true } : { path: row.note.path, directory: false };
+const FILES_KEY = "ros.noteTree.allFiles";
+const readShowFiles = (): boolean => {
+  try {
+    return localStorage.getItem(FILES_KEY) !== "0";
+  } catch {
+    return true;
+  }
+};
+
+const rowKey = (row: Row) => row.kind === "folder" ? `folder:${row.path}` : row.kind === "note" ? `note:${row.note.id}` : `file:${row.file.path}`;
+const rowPath = (row: Row) => row.kind === "folder" ? row.path : row.kind === "note" ? row.note.path : row.file.path;
+const fileEntry = (row: Row): FileEntry => ({ path: rowPath(row), directory: row.kind === "folder" });
 const destinationOf = (entry: FileEntry | null) => entry?.directory ? entry.path : entry ? parentOf(entry.path) : null;
 const blockedDestination = (entry: FileEntry, folder: string | null) => !!folder && entry.directory && within(folder, entry.path);
 
-function buildTree(folders: string[], notes: NoteSummary[]): Folder {
-  const root: Folder = { path: "", children: new Map(), notes: [] };
+function buildTree(folders: string[], notes: NoteSummary[], files: WorkspaceFile[]): Folder {
+  const root: Folder = { path: "", children: new Map(), notes: [], files: [] };
   const lookup = new Map([["", root]]);
   const ensure = (path: string): Folder => {
     const found = lookup.get(path);
     if (found) return found;
     const parent = ensure(parentOf(path) ?? "");
-    const folder: Folder = { path, children: new Map(), notes: [] };
+    const folder: Folder = { path, children: new Map(), notes: [], files: [] };
     parent.children.set(path.slice(parent.path ? parent.path.length + 1 : 0), folder);
     lookup.set(path, folder);
     return folder;
   };
   for (const folder of folders) ensure(folder);
   for (const note of notes) ensure(parentOf(note.path) ?? "").notes.push(note);
+  for (const file of files) ensure(parentOf(file.path) ?? "").files.push(file);
   return root;
 }
 
 function visibleRows(folder: Folder, expanded: ReadonlySet<string>, depth = 1, rows: Row[] = []): Row[] {
   const children = [...folder.children].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
   for (const [label, child] of children) {
-    rows.push({ kind: "folder", path: child.path, label, depth, expandable: child.children.size > 0 || child.notes.length > 0 });
+    rows.push({ kind: "folder", path: child.path, label, depth, expandable: child.children.size > 0 || child.notes.length > 0 || child.files.length > 0 });
     if (expanded.has(child.path)) visibleRows(child, expanded, depth + 1, rows);
   }
   for (const note of folder.notes) rows.push({ kind: "note", note, depth });
+  for (const file of folder.files) rows.push({ kind: "file", file, depth });
   return rows;
 }
 
@@ -76,6 +94,8 @@ export function NoteList() {
   const selectedFolder = useUi((s) => s.noteFolder);
   const busy = useUi((s) => s.noteFilesBusy);
   const [folders, setFolders] = useState<string[]>([]);
+  const [files, setFiles] = useState<WorkspaceFile[]>([]);
+  const [showFiles, setShowFiles] = useState(readShowFiles);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => expandTo(new Set(), selectedFolder ?? ""));
   const [cursor, setCursor] = useState<string | null>(null);
   const [folderPrompt, setFolderPrompt] = useState<{ parent: string | null } | null>(null);
@@ -90,12 +110,25 @@ export function NoteList() {
   const refresh = useCallback(async () => {
     const id = ++request.current;
     try {
-      const result = await noteFolders();
-      if (id === request.current) setFolders(result);
+      const [folderList, fileList] = await Promise.all([noteFolders(), showFiles ? filesTree() : Promise.resolve([])]);
+      if (id === request.current) {
+        setFolders(folderList);
+        setFiles(fileList);
+      }
     } catch (e) {
       if (id === request.current) reportError(e);
     }
-  }, []);
+  }, [showFiles]);
+
+  function toggleFiles() {
+    const next = !showFiles;
+    setShowFiles(next);
+    try {
+      localStorage.setItem(FILES_KEY, next ? "1" : "0");
+    } catch {
+      // Private mode: the choice lasts for this session only.
+    }
+  }
 
   useEffect(() => {
     void refresh();
@@ -115,7 +148,7 @@ export function NoteList() {
     if (focusedPath) setExpanded((previous) => expandTo(previous, parentOf(focusedPath) ?? ""));
   }, [focusedPath]);
 
-  const tree = useMemo(() => buildTree(folders, notes), [folders, notes]);
+  const tree = useMemo(() => buildTree(folders, notes, showFiles ? files : []), [folders, notes, files, showFiles]);
   const rows = useMemo(() => visibleRows(tree, expanded), [tree, expanded]);
   const idx = Math.max(0, rows.findIndex((row) => rowKey(row) === cursor));
   const v = useVirtualizer({
@@ -139,6 +172,9 @@ export function NoteList() {
     if (row.kind === "note") {
       useUi.getState().setNoteFolder(parentOf(row.note.path) || null);
       void usePanes.getState().openNote(row.note.id);
+    } else if (row.kind === "file") {
+      useUi.getState().setNoteFolder(parentOf(row.file.path) || null);
+      usePanes.getState().showFile(row.file.path, row.file.kind);
     } else {
       useUi.getState().setNoteFolder(row.path);
       setExpanded((previous) => {
@@ -227,6 +263,8 @@ export function NoteList() {
     }
     if (!row) return;
     const entry = fileEntry(row);
+    const noteOps = row.kind !== "file";
+    if (!noteOps && ((e.ctrlKey || e.metaKey) && (key === "x" || key === "c") || e.key === "F2" || e.key === "Delete")) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (key === "x" || key === "c")) {
       setClipboard({ entry, cut: key === "x" });
     } else if (e.key === "F2") setDialog({ action: "rename", entry });
@@ -251,7 +289,7 @@ export function NoteList() {
           return next;
         });
       } else {
-        const parent = parentOf(row.kind === "folder" ? row.path : row.note.path);
+        const parent = parentOf(rowPath(row));
         if (parent) setCursor(`folder:${parent}`);
       }
     } else return;
@@ -271,6 +309,14 @@ export function NoteList() {
   function menuActions(entry: FileEntry | null): FileMenuAction[] {
     const folder = destinationOf(entry);
     const actions: FileMenuAction[] = [];
+    const other = entry && !entry.directory && !/\.md$/i.test(entry.path) ? files.find((f) => f.path === entry.path) : undefined;
+    if (other) {
+      return [
+        { label: "Open", run: () => usePanes.getState().showFile(other.path, other.kind) },
+        { label: "Open with default app", run: () => openExternal(other.path) },
+        { label: "Show in folder", run: () => revealInExplorer(other.path) },
+      ];
+    }
     if (entry) {
       actions.push(
         { label: "Rename", shortcut: "F2", run: () => setDialog({ action: "rename", entry }) },
@@ -281,6 +327,7 @@ export function NoteList() {
       );
     }
     actions.push({ label: "Paste", shortcut: "Ctrl+V", disabled: !canPaste(folder), run: () => void paste(folder) });
+    if (entry) actions.push({ label: "Show in folder", run: () => revealInExplorer(entry.path) });
     if (entry) actions.push({ label: "Move to Trash…", shortcut: "Delete", danger: true, run: () => setDialog({ action: "trash", entry }) });
     return actions;
   }
@@ -289,6 +336,8 @@ export function NoteList() {
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line px-2.5 py-2">
         <h2 className="flex-1 text-sm font-semibold">Notes</h2>
+        <button type="button" aria-pressed={showFiles} title={showFiles ? "Showing images, PDFs and every other file. Click to show notes only." : "Showing notes only. Click to show every file."}
+          className={`${button} ${showFiles ? "border-accent text-fg" : ""}`} onClick={toggleFiles}>All files</button>
         <button type="button" disabled={busy} className={button} onClick={() => setFolderPrompt({ parent: selectedFolder })}>New folder</button>
         <button type="button" disabled={busy} title={`New note (${formatShortcut("Ctrl+N")})`} className={`${button} flex items-center gap-0.5`}
           onClick={() => runCommand("note.new")}><PlusIcon /> New note</button>
@@ -316,12 +365,12 @@ export function NoteList() {
             if (!row) return null;
             const isFolder = row.kind === "folder";
             const entry = fileEntry(row);
-            const selected = isFolder ? row.path === selectedFolder : row.note.id === focusedNote;
+            const selected = isFolder ? row.path === selectedFolder : row.kind === "note" ? row.note.id === focusedNote : false;
             const open = isFolder && expanded.has(row.path);
             return (
               <div key={item.key} id={`note-tree-${item.index}`} role="treeitem" aria-level={row.depth}
                 aria-selected={selected} aria-expanded={isFolder && row.expandable ? open : undefined}
-                title={entry.path} draggable={!busy}
+                title={entry.path} draggable={!busy && row.kind !== "file"}
                 onClick={() => { parentRef.current?.focus(); select(item.index); if (!busy) activate(row); }}
                 onContextMenu={(e) => {
                   e.preventDefault();
@@ -344,10 +393,14 @@ export function NoteList() {
                   <span className={`shrink-0 ${!row.expandable ? "invisible" : open ? "" : "-rotate-90"}`}><ChevronIcon /></span>
                   <span className="shrink-0"><FolderIcon /></span>
                   <span className="min-w-0 flex-1 truncate font-medium">{row.label}</span>
-                </> : <>
+                </> : row.kind === "note" ? <>
                   <span aria-hidden="true" className="w-5 shrink-0 text-center text-faint">·</span>
                   <span className="min-w-0 flex-1 truncate" title={row.note.title}>{nameOf(row.note.path)}</span>
                   <span aria-hidden="true" className="shrink-0 text-2xs tabular-nums text-faint group-hover:hidden">{relTime(row.note.updated)}</span>
+                </> : <>
+                  <span aria-hidden="true" className="grid w-5 shrink-0 place-items-center"><KindIcon kind={row.file.kind} /></span>
+                  <span className="min-w-0 flex-1 truncate">{nameOf(row.file.path)}</span>
+                  <span aria-hidden="true" className="shrink-0 text-2xs tabular-nums text-faint group-hover:hidden">{relTime(row.file.modified)}</span>
                 </>}
                 <button type="button" tabIndex={-1} aria-label={`Actions for ${nameOf(entry.path)}`} disabled={busy}
                   className="hidden size-6 shrink-0 place-items-center rounded text-sm hover:bg-surface group-hover:grid focus-visible:grid"

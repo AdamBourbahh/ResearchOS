@@ -656,3 +656,117 @@ fn cross_workspace_views_carry_subject_colors() {
         Some("#112233")
     );
 }
+
+#[test]
+fn subject_catalog_groups_nest_validate_and_survive_subject_edits() {
+    use core_domain::planner::{SubjectCatalog, SubjectGroup};
+    let dir = folder();
+    let subject = |name: &str| Subject {
+        name: name.into(),
+        color: "#3b82f6".into(),
+    };
+    let saved = planner::save_catalog(
+        dir.path(),
+        SubjectCatalog {
+            subjects: vec![subject("DDSI"), subject("Algebra"), subject("English C1")],
+            groups: vec![
+                SubjectGroup {
+                    path: " University / 2nd  year ".into(),
+                    subjects: vec!["ddsi".into(), "Algebra".into(), "ghost".into()],
+                },
+                SubjectGroup {
+                    path: "Languages".into(),
+                    subjects: vec!["English C1".into(), "DDSI".into()],
+                },
+                SubjectGroup {
+                    path: "University/3rd year".into(),
+                    subjects: vec![],
+                },
+            ],
+        },
+    )
+    .expect("save");
+    let paths: Vec<_> = saved.groups.iter().map(|g| g.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "Languages",
+            "University",
+            "University/2nd year",
+            "University/3rd year"
+        ]
+    );
+    assert_eq!(saved.groups[2].subjects, ["Algebra", "DDSI"]);
+    assert_eq!(
+        saved.groups[0].subjects,
+        ["English C1"],
+        "a subject is in one group"
+    );
+    assert_eq!(planner::get_catalog(dir.path()).expect("read"), saved);
+
+    // Editing only the subject list keeps the groups and drops removed members.
+    planner::save_subjects(dir.path(), vec![subject("Algebra"), subject("English C1")])
+        .expect("subjects");
+    let after = planner::get_catalog(dir.path()).expect("read");
+    assert_eq!(after.groups[2].subjects, ["Algebra"]);
+    assert_eq!(after.groups.len(), 4);
+
+    for bad in ["", "A//B", "A/B/C/D/E", &"x".repeat(61)] {
+        let err = planner::save_catalog(
+            dir.path(),
+            SubjectCatalog {
+                subjects: vec![],
+                groups: vec![SubjectGroup {
+                    path: bad.into(),
+                    subjects: vec![],
+                }],
+            },
+        );
+        assert!(err.is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn per_workspace_planner_data_moves_once_into_the_shared_planner() {
+    let (a, b, shared) = (folder(), folder(), folder());
+    let subject = |name: &str, color: &str| Subject {
+        name: name.into(),
+        color: color.into(),
+    };
+    planner::save_subjects(a.path(), vec![subject("Algebra", "#111111")]).expect("a");
+    planner::save_subjects(
+        b.path(),
+        vec![subject("algebra", "#222222"), subject("Physics", "#333333")],
+    )
+    .expect("b");
+    let block_a = planner::upsert_block(a.path(), block(1, "09:00", "10:00"), false).expect("a");
+    let mut clash = block(2, "09:00", "10:00");
+    clash.id = String::new();
+    let block_b = planner::upsert_block(b.path(), clash, false).expect("b");
+    let roots = vec![a.path().to_path_buf(), b.path().to_path_buf()];
+
+    assert!(planner::migrate_to_shared(shared.path(), &roots).expect("migrate"));
+    let subjects = planner::get_subjects(shared.path()).expect("subjects");
+    assert_eq!(
+        subjects
+            .iter()
+            .map(|s| (s.name.as_str(), s.color.as_str()))
+            .collect::<Vec<_>>(),
+        [("Algebra", "#111111"), ("Physics", "#333333")]
+    );
+    let ids: HashSet<String> = planner::get_schedule(shared.path())
+        .expect("blocks")
+        .into_iter()
+        .map(|b| b.id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert!(ids.contains(&block_a.id) || ids.contains(&block_b.id));
+    assert!(planner::get_subjects(a.path()).expect("moved").is_empty());
+    assert!(a.path().join("planner/subjects.migrated.yaml").is_file());
+    assert!(a.path().join("planner/schedule.migrated.yaml").is_file());
+
+    // Second run: the shared planner already has data, nothing moves again.
+    planner::save_subjects(a.path(), vec![subject("Late", "#444444")]).expect("late");
+    assert!(!planner::migrate_to_shared(shared.path(), &roots).expect("again"));
+    assert!(a.path().join("planner/subjects.yaml").is_file());
+}

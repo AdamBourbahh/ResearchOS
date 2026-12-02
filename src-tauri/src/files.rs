@@ -198,13 +198,25 @@ pub async fn files_reveal(state: AppStateRef<'_>, path: String) -> Cmd<()> {
             .arg("-R")
             .arg(&full)
             .spawn();
+        // xdg-open cannot select a file: show the folder itself, or the file's folder.
         #[cfg(all(unix, not(target_os = "macos")))]
         let status = std::process::Command::new("xdg-open")
-            .arg(full.parent().unwrap_or(&full))
+            .arg(if full.is_dir() {
+                full.as_path()
+            } else {
+                full.parent().unwrap_or(&full)
+            })
             .spawn();
         status.map(|_| ()).map_err(io)
     })
     .await
+}
+
+/// Every non-note file of the active workspace, for the note tree.
+#[tauri::command]
+pub async fn files_tree(state: AppStateRef<'_>) -> Cmd<Vec<FileEntry>> {
+    let index = state.index()?;
+    blocking(move || Ok(index.tree_files()?)).await
 }
 
 /// Opens a document with the OS default application. Executables and scripts are refused.
@@ -214,7 +226,7 @@ pub async fn files_open_external(state: AppStateRef<'_>, path: String) -> Cmd<()
     blocking(move || {
         let full = contained(&root, &path)?;
         if full.is_dir() {
-            return Err(bad("use Reveal for folders"));
+            return Err(bad("use Show in folder for folders"));
         }
         let ext = full
             .extension()
@@ -223,7 +235,7 @@ pub async fn files_open_external(state: AppStateRef<'_>, path: String) -> Cmd<()
             .to_ascii_lowercase();
         if ext.is_empty() || BLOCKED_EXTERNAL.contains(&ext.as_str()) {
             return Err(bad(format!(
-                "ALL-IN-ONE does not open .{ext} files directly; use Reveal in Explorer"
+                "ALL-IN-ONE does not open .{ext} files directly; use Show in folder"
             )));
         }
         #[cfg(windows)]

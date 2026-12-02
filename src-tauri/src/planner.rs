@@ -10,7 +10,7 @@ use std::time::Duration;
 use core_domain::{
     BlockOccurrence, FocusSession, FocusStats, Grade, GradeSummary, ImportReport, IpcError,
     IpcErrorCode, NoteId, NotifySettings, PlannerTask, QuickTask, ScheduleBlock, Subject,
-    TaskBucket, TaskQuery, TaskStatus, TaskUpsert, TodayView, WorkspaceId,
+    SubjectCatalog, TaskBucket, TaskQuery, TaskStatus, TaskUpsert, TodayView, WorkspaceId,
 };
 use core_storage::planner as store;
 use parking_lot::Mutex;
@@ -43,16 +43,63 @@ fn bad(msg: impl Into<String>) -> IpcError {
     IpcError::new(IpcErrorCode::InvalidInput, msg)
 }
 
-/// All available registered workspaces as (id, root).
+/// Pseudo workspace id of the shared planner in cross-workspace views (its blocks carry it).
+pub const SHARED_PLANNER_ID: &str = "shared-planner";
+
+fn shared_id() -> WorkspaceId {
+    SHARED_PLANNER_ID
+        .parse()
+        .unwrap_or_else(|_| unreachable!("constant slug"))
+}
+
+/// `<library>/.shared`: subjects, schedule and grades of every workspace (synced with the
+/// library; hidden, so it is never taken for a workspace).
+pub fn shared_root(state: &AppState) -> PathBuf {
+    state.library.read().join(".shared")
+}
+
+/// Point the planner at the shared folder of the current library and, the first time, move
+/// each known workspace's subjects, schedule and grades into it.
+pub fn init_shared(state: &AppState) {
+    let root = shared_root(state);
+    if let Err(error) = std::fs::create_dir_all(&root) {
+        eprintln!("[planner] cannot create {}: {error}", root.display());
+        return;
+    }
+    store::set_shared_root(Some(root.clone()));
+    let roots: Vec<PathBuf> = crate::library::list_workspaces(state)
+        .into_iter()
+        .filter(|w| w.available)
+        .map(|w| PathBuf::from(w.root))
+        .collect();
+    match store::migrate_to_shared(&root, &roots) {
+        Ok(true) => crate::trace("planner data moved to the shared planner"),
+        Ok(false) => {}
+        Err(error) => eprintln!("[planner] migration to the shared planner failed: {error}"),
+    }
+}
+
+/// All available registered workspaces as (id, root), plus the shared planner.
 fn all_workspaces(state: &AppState) -> Vec<(WorkspaceId, PathBuf)> {
-    state
+    let mut all: Vec<(WorkspaceId, PathBuf)> = state
         .registry
         .lock()
         .list()
         .into_iter()
         .filter(|w| w.available)
         .map(|w| (w.id, PathBuf::from(w.root)))
-        .collect()
+        .collect();
+    all.push((shared_id(), shared_root(state)));
+    all
+}
+
+/// Folder whose `planner/` holds the subjects, schedule and grades to use: the shared planner,
+/// unless an older per-workspace file is addressed explicitly by its workspace id.
+fn data_root(state: &AppState, workspace: Option<&WorkspaceId>) -> Result<PathBuf, IpcError> {
+    match workspace {
+        Some(id) if id.as_str() != SHARED_PLANNER_ID => Ok(workspace_root(state, Some(id))?.1),
+        _ => Ok(shared_root(state)),
+    }
 }
 
 /// Root of `id`, or of the active workspace when `None`.
@@ -168,7 +215,7 @@ pub async fn planner_subjects(
     state: AppStateRef<'_>,
     workspace: Option<WorkspaceId>,
 ) -> Cmd<Vec<Subject>> {
-    let (_, root) = workspace_root(&state, workspace.as_ref())?;
+    let root = data_root(&state, workspace.as_ref())?;
     blocking(move || Ok(store::get_subjects(&root)?)).await
 }
 
@@ -178,8 +225,24 @@ pub async fn planner_subjects_save(
     workspace: Option<WorkspaceId>,
     subjects: Vec<Subject>,
 ) -> Cmd<Vec<Subject>> {
-    let (_, root) = workspace_root(&state, workspace.as_ref())?;
+    let root = data_root(&state, workspace.as_ref())?;
     blocking(move || Ok(store::save_subjects(&root, subjects)?)).await
+}
+
+/// Every subject with its groups (shared by all workspaces).
+#[tauri::command]
+pub async fn planner_catalog(state: AppStateRef<'_>) -> Cmd<SubjectCatalog> {
+    let root = shared_root(&state);
+    blocking(move || Ok(store::get_catalog(&root)?)).await
+}
+
+#[tauri::command]
+pub async fn planner_catalog_save(
+    state: AppStateRef<'_>,
+    catalog: SubjectCatalog,
+) -> Cmd<SubjectCatalog> {
+    let root = shared_root(&state);
+    blocking(move || Ok(store::save_catalog(&root, catalog)?)).await
 }
 
 #[tauri::command]
@@ -197,7 +260,7 @@ pub async fn planner_block_upsert(
     workspace: Option<WorkspaceId>,
     block: ScheduleBlock,
 ) -> Cmd<ScheduleBlock> {
-    let (_, root) = workspace_root(&state, workspace.as_ref())?;
+    let root = data_root(&state, workspace.as_ref())?;
     blocking(move || Ok(store::upsert_block(&root, block, false)?)).await
 }
 
@@ -207,7 +270,7 @@ pub async fn planner_block_delete(
     workspace: WorkspaceId,
     id: String,
 ) -> Cmd<()> {
-    let (_, root) = workspace_root(&state, Some(&workspace))?;
+    let root = data_root(&state, Some(&workspace))?;
     blocking(move || Ok(store::delete_block(&root, &id)?)).await
 }
 
@@ -216,7 +279,7 @@ pub async fn planner_grades(
     state: AppStateRef<'_>,
     workspace: Option<WorkspaceId>,
 ) -> Cmd<Vec<Grade>> {
-    let (_, root) = workspace_root(&state, workspace.as_ref())?;
+    let root = data_root(&state, workspace.as_ref())?;
     blocking(move || Ok(store::get_grades(&root)?)).await
 }
 
@@ -233,7 +296,7 @@ pub async fn planner_grade_summaries(
     {
         return Err(bad("targets must be at most 8 values in 0..=10"));
     }
-    let (_, root) = workspace_root(&state, workspace.as_ref())?;
+    let root = data_root(&state, workspace.as_ref())?;
     blocking(move || Ok(store::grade_summaries(&root, &targets)?)).await
 }
 
@@ -243,7 +306,7 @@ pub async fn planner_grade_upsert(
     workspace: Option<WorkspaceId>,
     grade: Grade,
 ) -> Cmd<Grade> {
-    let (_, root) = workspace_root(&state, workspace.as_ref())?;
+    let root = data_root(&state, workspace.as_ref())?;
     blocking(move || Ok(store::upsert_grade(&root, grade)?)).await
 }
 
@@ -253,7 +316,7 @@ pub async fn planner_grade_delete(
     workspace: Option<WorkspaceId>,
     id: String,
 ) -> Cmd<()> {
-    let (_, root) = workspace_root(&state, workspace.as_ref())?;
+    let root = data_root(&state, workspace.as_ref())?;
     blocking(move || Ok(store::delete_grade(&root, &id)?)).await
 }
 

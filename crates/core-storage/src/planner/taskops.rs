@@ -393,7 +393,11 @@ pub fn quick_parse(root: &Path, input: &str, today: &str) -> Result<QuickTask> {
     if !date::is_valid_date(today) {
         return invalid("today must be YYYY-MM-DD");
     }
-    Ok(quick::parse_quick(input, &get_subjects(root)?, today))
+    Ok(quick::parse_quick(
+        input,
+        &get_subjects(&super::subjects_root(root))?,
+        today,
+    ))
 }
 
 /// Parse quick-add text and create the task.

@@ -103,13 +103,38 @@ fn gather(workspaces: Workspaces<'_>, want: Want) -> (Vec<(WorkspaceId, WsData)>
         })
         .collect();
     let mut skipped = Vec::new();
-    let data = parts
+    let mut data: Vec<(WorkspaceId, WsData)> = parts
         .into_iter()
         .map(|(id, d, p)| {
             skipped.extend(p);
             (id, d)
         })
         .collect();
+    // Subjects are usually defined once (the shared planner) and used by tasks and blocks of
+    // every workspace: fill missing colours from the union of all subject lists.
+    let mut all_colors: HashMap<String, String> = HashMap::new();
+    for (_, d) in &data {
+        for (name, color) in &d.colors {
+            all_colors
+                .entry(name.clone())
+                .or_insert_with(|| color.clone());
+        }
+    }
+    for (_, d) in &mut data {
+        for (name, color) in &all_colors {
+            d.colors
+                .entry(name.clone())
+                .or_insert_with(|| color.clone());
+        }
+        for task in &mut d.tasks {
+            if task.subject_color.is_none() {
+                task.subject_color = task
+                    .subject
+                    .as_deref()
+                    .and_then(|s| all_colors.get(&s.to_lowercase()).cloned());
+            }
+        }
+    }
     (data, skipped)
 }
 

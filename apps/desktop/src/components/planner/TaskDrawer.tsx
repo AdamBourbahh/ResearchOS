@@ -12,7 +12,7 @@ import { notify, reportError } from "../../stores/toast";
 import { useWorkspace } from "../../stores/workspace";
 import { Segmented } from "../Segmented";
 import { ChecklistEditor } from "./ChecklistEditor";
-import { WorkspaceBadge, btn, btnPrimary, field } from "./ui";
+import { ManageSubjectsLink, SubjectOptions, WorkspaceBadge, btn, btnPrimary, field } from "./ui";
 
 const KINDS = ["task", "exam", "practice"] as const;
 const PRIORITIES: readonly TaskPriority[] = ["low", "normal", "high", "urgent"];
@@ -91,8 +91,9 @@ export function TaskDrawer({ task, onClose }: Props) {
             <Labelled label="Subject">
               <select value={draft.subject} onChange={(e) => set("subject", e.target.value)} className={field}>
                 <option value="">None</option>
-                {subjectNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                <SubjectOptions names={subjectNames} />
               </select>
+              <ManageSubjectsLink />
             </Labelled>
             <Labelled label="Component">
               <select value={draft.component} onChange={(e) => set("component", e.target.value as TaskDraft["component"])} className={field}>

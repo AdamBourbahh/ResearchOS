@@ -114,6 +114,10 @@ pub fn server_command(exe: &Path, workspace_root: &Path, permissions: &Path) -> 
         argv.push("--cache-base".into());
         argv.push(base.to_string_lossy().into_owned());
     }
+    if let Some(shared) = core_storage::planner::shared_root() {
+        argv.push("--shared-planner".into());
+        argv.push(shared.to_string_lossy().into_owned());
+    }
     argv
 }
 

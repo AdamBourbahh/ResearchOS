@@ -88,6 +88,7 @@ pub fn run() {
                     })?;
                 *state.boot.lock() = Some(handle);
             }
+            planner::init_shared(&state);
             app.manage(state);
             planner::start_reminders(app.handle().clone());
             trace("setup done");
@@ -186,6 +187,8 @@ pub fn run() {
             planner::planner_focus_stats,
             planner::planner_grade_delete,
             planner::planner_grade_summaries,
+            planner::planner_catalog,
+            planner::planner_catalog_save,
             planner::planner_grade_upsert,
             planner::planner_grades,
             planner::planner_ics_export,
@@ -205,6 +208,7 @@ pub fn run() {
             files::files_open_external,
             files::files_preview,
             files::files_reveal,
+            files::files_tree,
             files::files_tags,
             files::files_tags_set,
             files::inbox_capture,

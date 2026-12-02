@@ -9,7 +9,7 @@ import { PlusIcon } from "../Icons";
 import { QuickAddBar } from "./QuickAdd";
 import { TaskDrawer } from "./TaskDrawer";
 import { TaskGroups } from "./TaskGroups";
-import { Empty, PaneBar, btn, field, mono } from "./ui";
+import { Empty, PaneBar, SubjectOptions, btn, field, mono } from "./ui";
 
 const toggle = (task: PlannerTask) => void changeTaskStatus(task, task.status === "open" ? "done" : "open");
 
@@ -43,7 +43,7 @@ export default function TasksPane() {
           <input type="search" aria-label="Search tasks" value={search} placeholder="Search tasks" onChange={(e) => useTasks.getState().setFilters({ search: e.target.value })} className={`${field} w-44`} />
           <select aria-label="Filter by subject" value={subject ?? ""} onChange={(e) => useTasks.getState().setFilters({ subject: e.target.value || null })} className={field}>
             <option value="">All subjects</option>
-            {subjects.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+            <SubjectOptions names={subjects.map((s) => s.name)} />
           </select>
           <label className="flex items-center gap-1.5 text-sm text-dim">
             <input type="checkbox" checked={includeDone} onChange={(e) => useTasks.getState().setFilters({ includeDone: e.target.checked })} className="accent-[var(--color-accent)]" /> Done

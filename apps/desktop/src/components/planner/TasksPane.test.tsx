@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskBucket } from "../../bindings/TaskBucket";
 
-const ipc = vi.hoisted(() => ({ plannerTasks: vi.fn(), plannerSubjects: vi.fn(), plannerQuickParse: vi.fn(), plannerQuickAdd: vi.fn(), plannerTaskSetStatus: vi.fn(), plannerTaskUpsert: vi.fn() }));
+const ipc = vi.hoisted(() => ({ plannerTasks: vi.fn(), plannerSubjects: vi.fn(), plannerCatalog: vi.fn(), plannerCatalogSave: vi.fn(), plannerQuickParse: vi.fn(), plannerQuickAdd: vi.fn(), plannerTaskSetStatus: vi.fn(), plannerTaskUpsert: vi.fn() }));
 vi.mock("../../ipc/planner", () => ipc);
 vi.mock("../../ipc/links", () => ({ completeLinks: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../ipc/notes", () => ({ noteRead: vi.fn(), notesList: vi.fn() }));
@@ -29,6 +29,7 @@ beforeEach(() => {
   Object.values(ipc).forEach((f) => f.mockReset());
   ipc.plannerTasks.mockResolvedValue(buckets());
   ipc.plannerSubjects.mockResolvedValue([{ name: "History", color: "#9a8cff" }]);
+  ipc.plannerCatalog.mockResolvedValue({ subjects: [{ name: "History", color: "#9a8cff" }], groups: [] });
   ipc.plannerTaskSetStatus.mockResolvedValue(task());
   useToasts.setState({ toasts: [] });
   useTasks.setState({ buckets: [], search: "", subject: null, includeDone: false, includeDiscarded: false, editing: null, creating: false, loading: false });

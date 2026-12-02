@@ -2,12 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GradeSummary } from "../../bindings/GradeSummary";
 
-const ipc = vi.hoisted(() => ({ plannerGrades: vi.fn(), plannerGradeSummaries: vi.fn(), plannerGradeUpsert: vi.fn(), plannerGradeDelete: vi.fn(), plannerSubjects: vi.fn(), plannerSubjectsSave: vi.fn() }));
+const ipc = vi.hoisted(() => ({ plannerGrades: vi.fn(), plannerGradeSummaries: vi.fn(), plannerGradeUpsert: vi.fn(), plannerGradeDelete: vi.fn(), plannerSubjects: vi.fn(), plannerCatalog: vi.fn(), plannerCatalogSave: vi.fn(), plannerSubjectsSave: vi.fn() }));
 vi.mock("../../ipc/planner", () => ipc);
 
 import { useGrades } from "../../stores/grades";
 import { useSubjects } from "../../stores/subjects";
 import { useToasts } from "../../stores/toast";
+import { usePanes } from "../../stores/panes";
 import GradesPane from "./GradesPane";
 
 const summary = (o: Partial<GradeSummary> = {}): GradeSummary => ({
@@ -25,6 +26,7 @@ beforeEach(() => {
   ipc.plannerGrades.mockResolvedValue([grade]);
   ipc.plannerGradeSummaries.mockResolvedValue([summary(), summary({ subject: "History", average: null, theory: null, practice: null, gradedWeight: 0, secured: 0, needed: [] })]);
   ipc.plannerSubjects.mockResolvedValue([{ name: "Maths", color: "#9a8cff" }, { name: "History", color: "#5db5e8" }]);
+  ipc.plannerCatalog.mockResolvedValue({ subjects: [{ name: "Maths", color: "#9a8cff" }, { name: "History", color: "#5db5e8" }], groups: [] });
   ipc.plannerGradeUpsert.mockResolvedValue(grade);
   useToasts.setState({ toasts: [] });
   useGrades.setState({ grades: [], summaries: [], custom: null, selected: null, loading: false });
@@ -86,19 +88,13 @@ describe("grades", () => {
     await waitFor(() => expect(ipc.plannerGradeUpsert).toHaveBeenCalledWith(null, { id: "", subject: "Maths", title: "Quiz", component: null, score: 8, max: 10, weight: 10, date: null, notes: null }));
   });
 
-  it("manages subjects with the colour palette", async () => {
-    ipc.plannerSubjectsSave.mockImplementation(async (_w: unknown, s: unknown) => s);
+  it("sends you to the Subjects pane to add or group subjects", async () => {
     render(<GradesPane />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage subjects" }));
-    const dialog = screen.getByRole("dialog", { name: "Subjects" });
-    fireEvent.change(within(dialog).getByLabelText("New subject name"), { target: { value: "Physics" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-    const group = within(dialog).getByRole("radiogroup", { name: "Colour of Physics" });
-    expect(within(group).getAllByRole("radio")).toHaveLength(8);
-    fireEvent.click(within(group).getAllByRole("radio")[3]!);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save subjects" }));
-    await waitFor(() => expect(ipc.plannerSubjectsSave).toHaveBeenCalledWith(null, [
-      { name: "Maths", color: "#9a8cff" }, { name: "History", color: "#5db5e8" }, { name: "Physics", color: "#e3aa5e" },
-    ]));
+    fireEvent.click(await screen.findByRole("button", { name: "Add or group subjects" }));
+    const s = usePanes.getState();
+    const kinds: string[] = [];
+    const walk = (n: typeof s.root): void => (n.type === "leaf" ? void kinds.push(n.content?.kind ?? "") : (walk(n.a), walk(n.b)));
+    walk(s.root);
+    expect(kinds).toContain("subjects");
   });
 });

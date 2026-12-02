@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const ipc = vi.hoisted(() => ({ plannerTaskUpsert: vi.fn(), plannerTaskSetStatus: vi.fn(), plannerSubjects: vi.fn() }));
+const ipc = vi.hoisted(() => ({ plannerTaskUpsert: vi.fn(), plannerTaskSetStatus: vi.fn(), plannerSubjects: vi.fn(), plannerCatalog: vi.fn(), plannerCatalogSave: vi.fn() }));
 vi.mock("../../ipc/planner", () => ipc);
 const links = vi.hoisted(() => ({ completeLinks: vi.fn() }));
 vi.mock("../../ipc/links", () => links);
@@ -17,6 +17,7 @@ import { TaskDrawer } from "./TaskDrawer";
 
 beforeEach(() => {
   Object.values(ipc).forEach((f) => f.mockReset());
+  ipc.plannerCatalog.mockResolvedValue({ subjects: [], groups: [] });
   links.completeLinks.mockReset().mockResolvedValue([]);
   ipc.plannerTaskUpsert.mockImplementation(async (_w: unknown, u: { title: string | null }) => task({ title: u.title ?? "Essay" }));
   ipc.plannerTaskSetStatus.mockResolvedValue(task());

@@ -90,6 +90,9 @@ export const ScheduleIcon = () => (
 export const FocusIcon = () => (
   <Svg><circle cx="8" cy="9" r="5" /><path d="M8 6.2V9l1.8 1.2M6.4 2h3.2" /></Svg>
 );
+export const SubjectsIcon = () => (
+  <Svg><path d="M2.5 4.2h4l1.2 1.4h5.8v6.9a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5zM5 8.6h6M5 10.8h4" /></Svg>
+);
 export const GradesIcon = () => (
   <Svg><path d="M2.5 12.8V3.2M2.5 12.8h11M5.2 10.4V8M8 10.4V5.4M10.8 10.4V6.8" /></Svg>
 );

@@ -11,8 +11,8 @@ export type AgentTab = "chat" | "ledger" | "mcp";
 export type StudyTab = "Review" | "Concepts" | "Export";
 export type DataTab = "CSV sheet" | "Note views";
 /** Planner and settings areas: one pane per kind, no parameters. */
-export type PlannerKind = "today" | "tasks" | "schedule" | "focus" | "grades" | "settings" | "files" | "inbox";
-export const PLANNER_KINDS: readonly PlannerKind[] = ["today", "tasks", "schedule", "focus", "grades", "settings", "files", "inbox"];
+export type PlannerKind = "today" | "tasks" | "schedule" | "focus" | "grades" | "subjects" | "settings" | "files" | "inbox";
+export const PLANNER_KINDS: readonly PlannerKind[] = ["today", "tasks", "schedule", "focus", "grades", "subjects", "settings", "files", "inbox"];
 export type PaneContent =
   | { kind: PlannerKind }
   | { kind: "note"; id: string }

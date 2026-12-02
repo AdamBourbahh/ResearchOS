@@ -64,7 +64,7 @@ function EntryPreview({ entry }: { entry: FileEntry }) {
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className={btnPrimary} onClick={() => openEntry(entry)}>{folder ? "Open folder" : entry.kind === "note" ? "Open as note" : "Open"}</button>
           {!folder && <button type="button" className={btn} onClick={() => openExternal(entry.path)}>Open with default app</button>}
-          <button type="button" className={btn} onClick={() => revealInExplorer(entry.path)}>Reveal in Explorer</button>
+          <button type="button" className={btn} onClick={() => revealInExplorer(entry.path)}>Show in folder</button>
         </div>
       </div>
       {!folder && (load.state === "loading" ? <Loading /> : load.state === "error" ? <p role="alert" className="px-3 py-2 text-sm text-err">{load.message}</p> : view && <FileBody path={entry.path} name={entry.name} view={view} size="panel" />)}
