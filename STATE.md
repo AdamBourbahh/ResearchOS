@@ -1,4 +1,4 @@
-# STATE - ResearchOS
+# STATE - ALL-IN-ONE (codename ResearchOS)
 
 Phase **8 implemented and verified, awaiting review** (2026-12-01)
 SQLite schema v9 | binary IPC v1
@@ -16,6 +16,10 @@ SQLite schema v9 | binary IPC v1
 - The global Inbox captures dropped files, links and text, and files them to a workspace.
 - MCP gains `list_tasks` and `add_task`, which needs write approval. File text hits now honour `denyPaths`.
 - The UI adds a navigation rail, Settings with a test notification, and first-run onboarding.
+- Linux packages (deb/rpm/AppImage) and a tag-triggered GitHub release workflow.
+- Files open in an in-app viewer: any PDF, images, rendered Markdown and LaTeX, archives, hex.
+- Library folder `~/ALL-IN-ONE` holds every workspace and the Inbox for external sync;
+  caches are per device; renamed to ALL-IN-ONE with automatic migration of app data.
 
 ## Verification
 

@@ -223,6 +223,12 @@ impl Index {
     pub fn open(root: &Path) -> Result<Self> {
         let root = canonical_path(root);
         let cache_dir = crate::cache::cache_dir(&root);
+        let legacy = root.join(".researchos").join("cache");
+        if cache_dir != legacy && legacy.is_dir() {
+            // A cache from before caches moved per device; inside a synced folder it would
+            // travel to other devices. It is rebuildable, so it just goes.
+            let _ = fs::remove_dir_all(&legacy);
+        }
         fs::create_dir_all(&cache_dir)?;
         let db = cache_dir.join("index.db");
         if db.exists() && !db_is_current(&db) {

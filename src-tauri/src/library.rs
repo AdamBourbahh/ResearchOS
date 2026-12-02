@@ -75,6 +75,9 @@ pub fn list_workspaces(state: &AppState) -> Vec<WorkspaceSummary> {
 
 fn info(state: &AppState) -> LibraryInfo {
     let root = state.library.read().clone();
+    if let Err(error) = library::ensure_library(&root) {
+        eprintln!("[library] cannot create {}: {error}", root.display());
+    }
     let outside = state
         .registry
         .lock()
@@ -101,6 +104,10 @@ pub fn inbox_dir(state: &AppState, legacy: Option<PathBuf>) -> Cmd<PathBuf> {
         match library::move_into(&root, &old) {
             Ok(moved) if moved == dir => {
                 state.registry.lock().remove(&old_id)?;
+                // `Documents/ResearchOS`, now empty (remove_dir keeps non-empty folders).
+                if let Some(parent) = old.parent() {
+                    let _ = std::fs::remove_dir(parent);
+                }
             }
             Ok(moved) => eprintln!("[library] Inbox moved to {}", moved.display()),
             Err(error) => eprintln!("[library] could not move the old Inbox: {error}"),

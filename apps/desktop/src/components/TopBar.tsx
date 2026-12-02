@@ -49,6 +49,8 @@ function Switcher() {
 
   useEffect(() => {
     if (!open) return;
+    // Workspaces can arrive in the library through sync at any time.
+    void useWorkspace.getState().refreshRecents();
     const onDown = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };

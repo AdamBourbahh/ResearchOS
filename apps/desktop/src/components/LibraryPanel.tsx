@@ -128,7 +128,7 @@ function Conflicts() {
   return (
     <section aria-label="Sync conflicts" className="grid gap-2">
       <div className="flex items-center gap-2 text-sm">
-        <button type="button" className={btn} disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check for sync conflicts"}</button>
+        <button type="button" className={`${btn} shrink-0 whitespace-nowrap`} disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check for sync conflicts"}</button>
         {found && <span className="text-dim">{found.length === 0 ? "No conflict copies found." : `${found.length} conflict ${found.length === 1 ? "copy" : "copies"}: compare each with the original, keep what you want and delete the copy.`}</span>}
       </div>
       {found && found.length > 0 && (
