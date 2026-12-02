@@ -11,21 +11,17 @@ SQLite schema v9 | binary IPC v1
   subjects, schedule and grades live in `planner/*.yaml` and focus in `.researchos/focus.jsonl`.
 - P8 adds quick add in English and Spanish, urgency groups, the weekly schedule with drag,
   grades with the needed grade, Pomodoro stats, .ics export and an idempotent Locked-In import.
-- Today aggregates every workspace. Reminders run on one Rust thread with desktop notifications.
-- Files manage any file type with tags, duplicates, the Recycle Bin, and office text in search.
-- The global Inbox captures dropped files, links and text, and files them to a workspace.
-- MCP gains `list_tasks` and `add_task`, which needs write approval. File text hits now honour `denyPaths`.
-- The UI adds a navigation rail, Settings with a test notification, and first-run onboarding.
-- Linux packages (deb/rpm/AppImage) and a tag-triggered GitHub release workflow.
-- Files open in an in-app viewer: any PDF, images, rendered Markdown and LaTeX, archives, hex.
-- Library folder `~/ALL-IN-ONE` holds every workspace and the Inbox for external sync;
-  caches are per device; renamed to ALL-IN-ONE with automatic migration of app data.
+- Today aggregates every workspace; reminders run on one Rust thread. Files manage any file
+  type (tags, duplicates, Recycle Bin); the global Inbox files captures into workspaces.
+- MCP `list_tasks`/`add_task`; navigation rail, Settings and first-run onboarding.
+- Post-P8: Linux deb/rpm/AppImage + tag-triggered release; in-app viewer (any PDF, images,
+  rendered Markdown/LaTeX, archives, hex); library `~/ALL-IN-ONE` for external sync with
+  per-device caches; renamed ALL-IN-ONE (app data migrated). Rust 714, UI 429 tests green.
 
 ## Verification
 
-- Formatting, Clippy, 694 Rust tests, 413 UI tests, TypeScript, release build and bindings passed.
-- 184 native E2E checks passed: Planner (75), Agent/MCP (32), Literature (29), Study (21),
-  Lab (16), and the editor and knowledge graph (11).
+- P8 gate: fmt, Clippy, Rust/UI tests, TypeScript, release build, bindings; 184 native E2E
+  checks (Planner 75, Agent/MCP 32, Literature 29, Study 21, Lab 16, editor/graph 11).
 - All 13 P8 acceptance criteria are covered by E2E or Rust tests.
 
 ## Measured on this PC
@@ -41,4 +37,4 @@ SQLite schema v9 | binary IPC v1
 - Locked-In live data still needs export (Settings > Backup) and import by the owner.
 
 ## Next after review
-Start Phase 7 with the Tauri mobile shell, touch layout, workspace rescans, and file sync.
+Phase 7: Tauri mobile shell, touch layout and workspace rescans (sync is the library folder).
