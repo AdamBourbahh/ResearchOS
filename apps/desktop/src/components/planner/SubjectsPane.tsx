@@ -5,7 +5,10 @@ import type { SubjectGroup } from "../../bindings/SubjectGroup";
 import { SUBJECT_COLORS, groupLabel, groupOf, nextColor } from "../../lib/planner/subjects";
 import { useSubjects } from "../../stores/subjects";
 import { EditIcon, PlusIcon, TrashIcon } from "../Icons";
-import { Empty, Loading, btn, btnPrimary, field, iconBtn, mono } from "./ui";
+import { Empty, Loading, btn as baseBtn, btnPrimary as basePrimary, field, iconBtn, mono } from "./ui";
+
+const btn = `${baseBtn} inline-flex shrink-0 items-center gap-1 whitespace-nowrap`;
+const btnPrimary = `${basePrimary} inline-flex shrink-0 items-center gap-1 whitespace-nowrap`;
 
 /** `""` = every subject, `null` = subjects in no group, else a group path. */
 type Selection = string | null;
