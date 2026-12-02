@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "all-in-one"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "core-agents",
@@ -933,7 +933,7 @@ dependencies = [
 
 [[package]]
 name = "core-agents"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "core-domain",
@@ -956,7 +956,7 @@ dependencies = [
 
 [[package]]
 name = "core-domain"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -1018,7 +1018,7 @@ dependencies = [
 
 [[package]]
 name = "core-lab"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-cast",
@@ -1042,7 +1042,7 @@ dependencies = [
 
 [[package]]
 name = "core-learning"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "blake3",
  "core-domain",
@@ -1061,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "core-literature"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core-domain",
  "parking_lot 0.13.0",
@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "core-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "core-domain",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "core-parse"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core-domain",
  "lopdf",
@@ -1107,7 +1107,7 @@ dependencies = [
 
 [[package]]
 name = "core-planner"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core-domain",
  "serde_json",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "core-storage"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
