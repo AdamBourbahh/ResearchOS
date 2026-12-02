@@ -5,7 +5,7 @@ import type { McpStatus } from "../../bindings/McpStatus";
 const ipc = vi.hoisted(() => ({ mcpStatus: vi.fn(), mcpSetTool: vi.fn() }));
 vi.mock("../../ipc/agents", () => ipc);
 
-import { useAgent } from "../../stores/agent";
+import { useMcp } from "../../stores/mcp";
 import { useToasts } from "../../stores/toast";
 import { McpView } from "./McpView";
 
@@ -20,7 +20,7 @@ const status = (writeOn: boolean): McpStatus => ({
 
 beforeEach(() => {
   Object.values(ipc).forEach((f) => f.mockReset());
-  useAgent.getState().reset();
+  useMcp.getState().reset();
   useToasts.setState({ toasts: [] });
 });
 

@@ -2,6 +2,7 @@
 //! commands and plugins.
 
 mod agents;
+mod assistant;
 mod commands;
 mod data;
 mod file_protocol;
@@ -162,18 +163,6 @@ pub fn run() {
             literature::sota_page,
             literature::sota_edit,
             literature::sota_export,
-            agents::agent_cancel,
-            agents::agent_estimate,
-            agents::agent_key_delete,
-            agents::agent_key_set,
-            agents::agent_ledger,
-            agents::agent_providers,
-            agents::agent_send,
-            agents::agent_session_create,
-            agents::agent_session_delete,
-            agents::agent_session_get,
-            agents::agent_session_rename,
-            agents::agent_sessions,
             agents::cli_kill,
             agents::cli_resize,
             agents::cli_spawn,
@@ -220,6 +209,14 @@ pub fn run() {
             files::inbox_discard,
             files::inbox_file_to,
             files::inbox_list,
+            assistant::assistant_ask_notebook,
+            assistant::assistant_clear,
+            assistant::assistant_compose,
+            assistant::assistant_history,
+            assistant::assistant_locate,
+            assistant::assistant_record,
+            assistant::assistant_run,
+            assistant::assistant_status,
             notebooklm::nlm_bind,
             notebooklm::nlm_binding,
             notebooklm::nlm_health,

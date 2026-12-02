@@ -1,10 +1,10 @@
-//! Phase 5 Agent Hub DTOs: chat transcripts, streaming events, provider/model catalogue,
-//! cost ledger, CLI bridges and MCP tool permissions.
+//! Local CLI agents (claude, codex, aider, agy): streaming events, templates and MCP tool
+//! permissions, plus the Workspace Assistant (NotebookLM / Verifier / Editor modes).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{AgentProvider, AgentSession, ContextChip, SessionId, TokenUsage, UnixMillis};
+use crate::{AgentKind, ContextChip, NlmCitation, TokenUsage, UnixMillis};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -72,93 +72,6 @@ pub enum AgentEvent {
         code: String,
         message: String,
     },
-}
-
-/// Prices in micro-USD per million tokens (integer arithmetic in the ledger).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct ModelPrice {
-    #[ts(type = "number")]
-    pub input: u64,
-    #[ts(type = "number")]
-    pub output: u64,
-    #[ts(type = "number")]
-    pub cache_write: u64,
-    #[ts(type = "number")]
-    pub cache_read: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct ModelInfo {
-    pub id: String,
-    pub label: String,
-    #[ts(type = "number | null")]
-    pub context_tokens: Option<u64>,
-    /// `None` = unknown price (cost shown as "—" until configured in pricing.toml).
-    pub price: Option<ModelPrice>,
-}
-
-/// A provider as the UI sees it. Keys are never sent to the UI, only `hasKey`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct ProviderStatus {
-    /// Stable id: `anthropic`, `openai`, `deepseek`, `gemini`, `compat:<name>`.
-    pub id: String,
-    pub label: String,
-    pub provider: AgentProvider,
-    pub has_key: bool,
-    pub needs_key: bool,
-    pub models: Vec<ModelInfo>,
-}
-
-/// Pre-send estimate for the current draft + pinned context.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct ContextEstimate {
-    /// Pinned chips with `est_tokens` filled in.
-    pub chips: Vec<ContextChip>,
-    /// System + context + history + draft, approximate.
-    pub input_tokens: u32,
-    /// Estimated input cost of the next request (no cache hits assumed); `None` if unpriced.
-    #[ts(type = "number | null")]
-    pub cost_micro_usd: Option<u64>,
-    /// Name of the estimator used (e.g. "o200k≈").
-    pub method: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct AgentTranscript {
-    pub session: AgentSession,
-    pub messages: Vec<ChatMessage>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct LedgerRow {
-    pub provider: String,
-    pub model: String,
-    pub requests: u32,
-    pub usage: TokenUsage,
-    /// Share of prompt tokens read from cache, 0..=1.
-    pub cache_hit_ratio: f32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct LedgerSummary {
-    pub rows: Vec<LedgerRow>,
-    pub total: TokenUsage,
-    #[ts(type = "number | null")]
-    pub since: Option<UnixMillis>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -245,27 +158,79 @@ pub struct McpStatus {
     pub config_json: String,
 }
 
-/// Creates a chat session with an API provider.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Which of the Workspace Assistant's modes handles a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct AgentSessionCreate {
-    pub provider_id: String,
-    pub model: String,
+pub enum AssistantMode {
+    /// Grounded answers from the linked Gemini Notebook (`nlm`), no local agent tokens.
+    NotebookLm,
+    /// Read-only cross-check by the local agent against sources and external knowledge.
+    Verifier,
+    /// The local agent may create and edit files inside the workspace.
+    Editor,
 }
 
-/// Summary row for the session list.
+/// One entry of the assistant history (`.researchos/agents/assistant.jsonl`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct AgentSessionSummary {
-    pub id: SessionId,
-    pub title: String,
-    pub provider_id: String,
-    pub model: String,
-    pub messages: u32,
+pub struct AssistantTurn {
+    pub mode: AssistantMode,
+    pub role: ChatRole,
+    pub text: String,
     #[ts(type = "number")]
-    pub updated: UnixMillis,
+    pub at: UnixMillis,
+    /// NotebookLM answers: citation markers and their sources.
+    #[serde(default)]
+    pub citations: Vec<NlmCitation>,
+    /// Local agent that produced (or will receive) the turn.
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
+    /// The run failed or was stopped; `text` holds what arrived.
+    #[serde(default)]
+    pub failed: bool,
+}
+
+/// A Verifier/Editor request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssistantRequest {
+    pub mode: AssistantMode,
+    pub prompt: String,
+    #[serde(default)]
+    pub chips: Vec<ContextChip>,
+    /// Workspace-relative path of the file open in the focused pane.
+    #[serde(default)]
+    pub active_path: Option<String>,
+}
+
+/// What the assistant can use on this device for the open workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssistantStatus {
+    pub agent: AgentKind,
+    pub claude_available: bool,
+    pub agy_available: bool,
+    pub notebooklm_mcp_available: bool,
+    /// Built-in templates the user trusted for this workspace (`claude-verifier`...).
+    pub trusted: Vec<String>,
+}
+
+/// Where a citation points inside a workspace file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CitationTarget {
+    pub path: String,
+    /// 1-based line in a text file.
+    pub line: Option<u32>,
+    /// 1-based PDF page.
+    pub page: Option<u32>,
+    /// 1-based notebook cell.
+    pub cell: Option<u32>,
 }
 
 #[cfg(test)]

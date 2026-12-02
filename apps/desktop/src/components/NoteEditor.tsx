@@ -1,4 +1,7 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { DiffDialog } from "./DiffDialog";
+import { mergeWithMarkers } from "../lib/lineDiff";
+import { agentEditing } from "../stores/assistant";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { searchKeymap, search } from "@codemirror/search";
@@ -64,6 +67,8 @@ export default function NoteEditor({ leafId, content }: Props) {
   const vimRef = useRef(new Compartment());
   const fileEditRef = useRef(new Compartment());
   const [conflict, setConflict] = useState(false);
+  /** Diff shown after an agent changed the note (clean buffer) or to resolve a conflict. */
+  const [diff, setDiff] = useState<{ kind: "agent" | "conflict"; before: string; after: string } | null>(null);
   const [draft, setDraft] = useState<LinkDraft | null>(null);
   const noteId = content.id;
   const vim = useEditorPrefs((s) => s.vim);
@@ -91,10 +96,14 @@ export default function NoteEditor({ leafId, content }: Props) {
         replaceText: (text) => {
           const view = viewRef.current;
           if (!view) return;
+          const before = getText();
           // minimal diff keeps the selection and scroll position where they were
           eol = detectEol(text);
           const change = diffRange(view.state.doc.toString(), text.replace(/\r\n?/g, "\n"));
           if (change) view.dispatch({ changes: change, annotations: [FromDisk.of(true), Transaction.addToHistory.of(false)] });
+          if (change && agentEditing()) {
+            notify(`Updated by agent: ${content.title}`, { label: "View diff / Undo", run: () => setDiff({ kind: "agent", before, after: getText() }) });
+          }
         },
         onState: (s) => {
           setStatus(leafId, s.status);
@@ -228,6 +237,24 @@ export default function NoteEditor({ leafId, content }: Props) {
     usePanes.getState().clearReveal(reveal.nonce);
   }, [reveal, focused, noteId]);
 
+  /** Put `text` in the editor as a user edit (it autosaves like typing). */
+  function setAsEdit(text: string) {
+    const view = viewRef.current;
+    if (!view) return;
+    const change = diffRange(view.state.doc.toString(), text.replace(/\r\n?/g, "\n"));
+    if (change) view.dispatch({ changes: change, userEvent: "input" });
+  }
+
+  async function openConflictDiff() {
+    try {
+      const disk = await noteRead(noteId);
+      const doc = viewRef.current?.state.doc;
+      setDiff({ kind: "conflict", before: doc ? doc.toString() : "", after: disk.text.replace(/\r\n?/g, "\n") });
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
   function startLink() {
     const view = viewRef.current;
     if (!view) return;
@@ -302,7 +329,10 @@ export default function NoteEditor({ leafId, content }: Props) {
       {conflict && (
         <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-warn/50 bg-raised px-3 py-1.5 text-sm">
           <span className="size-1.5 shrink-0 rounded-full bg-warn" aria-hidden="true" />
-          <span className="min-w-0 flex-1 text-fg">Changed on disk {"—"} this note was modified outside the editor.</span>
+          <span className="min-w-0 flex-1 text-fg">Changed on disk {"—"} {agentEditing() ? "the agent edited this note while you had unsaved changes." : "this note was modified outside the editor."}</span>
+          <button type="button" onClick={() => void openConflictDiff()} className="rounded border border-line-strong px-2 py-0.5 hover:bg-hover">
+            View diff / merge
+          </button>
           <button type="button" onClick={() => void sessionRef.current?.reload()} className="rounded border border-line-strong px-2 py-0.5 hover:bg-hover">
             Reload
           </button>
@@ -312,6 +342,19 @@ export default function NoteEditor({ leafId, content }: Props) {
         </div>
       )}
       <div ref={host} className="min-h-0 flex-1 overflow-hidden" />
+      {diff?.kind === "agent" && (
+        <DiffDialog title={`Agent changes to ${content.title}`} before={diff.before} after={diff.after} beforeLabel="before" afterLabel="agent"
+          actions={[{ label: "Undo agent change", danger: true, run: () => setAsEdit(diff.before) }]} onClose={() => setDiff(null)} />
+      )}
+      {diff?.kind === "conflict" && (
+        <DiffDialog title={`Your edits vs the file on disk: ${content.title}`} before={diff.before} after={diff.after} beforeLabel="your edits" afterLabel="on disk"
+          actions={[
+            { label: "Use the disk version", run: () => void sessionRef.current?.reload() },
+            { label: "Merge both (markers)", run: () => { setAsEdit(mergeWithMarkers(diff.before, diff.after, "on disk")); sessionRef.current?.keepMine(); } },
+            { label: "Keep mine (overwrite)", danger: true, run: () => sessionRef.current?.keepMine() },
+          ]}
+          onClose={() => setDiff(null)} />
+      )}
     </div>
   );
 }

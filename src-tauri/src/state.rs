@@ -1,16 +1,14 @@
 //! Shared application state: workspace registry, the open workspace and the event sink.
 
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use core_domain::{CommandEntry, IndexEvent, IpcError, IpcErrorCode, SessionId, Workspace};
+use core_domain::{CommandEntry, IndexEvent, IpcError, IpcErrorCode, Workspace};
 use core_storage::{Index, Registry, WorkspaceWatcher};
 use parking_lot::{Mutex, RwLock};
 use tauri::ipc::Channel;
-use tokio_util::sync::CancellationToken;
 
 /// Latest UI subscriber for indexer events (replaced on every `workspace_events` call).
 #[derive(Clone, Default)]
@@ -76,7 +74,7 @@ impl ContextWorker {
     }
 }
 
-/// The currently open workspace with its index, lab, literature, agent hub and watchers.
+/// The currently open workspace with its index, lab, literature, CLI agents and watchers.
 pub struct Active {
     pub workspace: Workspace,
     pub index: Arc<Index>,
@@ -84,9 +82,7 @@ pub struct Active {
     pub literature: Arc<core_storage::literature::Literature>,
     pub learning: Arc<core_learning::Learning>,
     pub sheets: Arc<core_storage::sheets::Sheets>,
-    pub agents: Arc<core_agents::AgentHub>,
     pub cli: Arc<core_agents::cli::CliProcesses>,
-    pub cancels: Arc<Mutex<HashMap<SessionId, (u64, CancellationToken)>>>,
     pub scanning: Arc<AtomicBool>,
     _watcher: WorkspaceWatcher,
     _lab_watcher: core_lab::LabWatcher,
@@ -96,9 +92,6 @@ impl Drop for Active {
     fn drop(&mut self) {
         self.sheets.close();
         self.learning.close();
-        for (_, (_, token)) in self.cancels.lock().drain() {
-            token.cancel();
-        }
         self.cli.kill_all();
         self.literature.close();
     }
@@ -116,7 +109,7 @@ impl std::fmt::Debug for Active {
 /// Command-line switch that unlocks the `RESEARCHOS_*` test overrides in release builds.
 pub const TEST_HARNESS_FLAG: &str = "--test-harness";
 
-/// Test overrides (provider base URLs, in-memory keystore, MCP binary, app data dir) are
+/// Test overrides (MCP binary, app data dir, library folder) are
 /// allowed in debug builds, or when the exe was started with `--test-harness`. A plain
 /// environment variable alone must never redirect a release build: a poisoned environment
 /// could otherwise point API calls (and keys) at an attacker's server or launch a planted
@@ -140,22 +133,6 @@ pub fn workspace_arg(mut args: impl Iterator<Item = OsString>) -> Option<OsStrin
     args.find(|a| !a.to_string_lossy().starts_with("--"))
 }
 
-fn env_url(name: &str) -> Option<String> {
-    harness_env(name)
-        .and_then(|s| s.into_string().ok())
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-}
-
-fn base_urls_from_env() -> core_agents::BaseUrls {
-    core_agents::BaseUrls {
-        anthropic: env_url("RESEARCHOS_ANTHROPIC_BASE_URL"),
-        openai: env_url("RESEARCHOS_OPENAI_BASE_URL"),
-        deepseek: env_url("RESEARCHOS_DEEPSEEK_BASE_URL"),
-        gemini: env_url("RESEARCHOS_GEMINI_BASE_URL"),
-    }
-}
-
 impl Active {
     /// Opens the index, starts the watcher and kicks off a background full scan.
     /// Blocking: call from `spawn_blocking`.
@@ -163,8 +140,6 @@ impl Active {
         workspace: Workspace,
         commands: Vec<CommandEntry>,
         sink: EventSink,
-        keystore: Arc<dyn core_agents::SecretStore>,
-        app_data_dir: PathBuf,
     ) -> Result<Self, IpcError> {
         let root = Path::new(&workspace.root).to_path_buf();
         let index = Arc::new(Index::open(&root)?);
@@ -184,30 +159,9 @@ impl Active {
                 lit_sink.emit(e)
             })?;
 
-        let source = Arc::new(crate::agents::WorkspaceContextSource::new(
-            &root,
-            Arc::clone(&index),
-            Arc::clone(&literature),
-            workspace.config.agent_rules.clone(),
-            workspace.id.clone(),
-            crate::agents::mcp_permissions_path(&app_data_dir),
-        ));
-        let agents = Arc::new(
-            core_agents::AgentHub::open(
-                &root,
-                workspace.id.clone(),
-                workspace.config.agent_rules.clone(),
-                keystore,
-                source,
-            )?
-            .with_base_urls(base_urls_from_env()),
-        );
         let cli = Arc::new(core_agents::cli::CliProcesses::new());
-        let cancels = Arc::default();
 
         let watcher_lit = Arc::clone(&literature);
-        let watcher_agents = Arc::clone(&agents);
-        let watcher_root = root.clone();
         let context = ContextWorker::start(&root)?;
         let watcher = WorkspaceWatcher::start(&root, Arc::clone(&index), move |e| {
             if let IndexEvent::Changed { paths, .. } = &e {
@@ -222,13 +176,6 @@ impl Active {
                         || !lower.rsplit('/').next().unwrap_or("").contains('.')
                 }) {
                     watcher_lit.request_scan();
-                }
-                if paths.iter().any(|path| {
-                    path.replace('\\', "/")
-                        .eq_ignore_ascii_case(core_domain::WORKSPACE_CONFIG_PATH)
-                }) && let Ok(cfg) = crate::agents::read_workspace_config(&watcher_root)
-                {
-                    watcher_agents.set_rules(cfg.agent_rules);
                 }
             }
             watch_sink.emit(e);
@@ -298,9 +245,7 @@ impl Active {
             lab,
             literature,
             learning,
-            agents,
             cli,
-            cancels,
             scanning,
             _watcher: watcher,
             _lab_watcher: lab_watcher,
@@ -317,21 +262,8 @@ fn initial_scan<T, E>(scan: impl FnOnce() -> Result<T, E>, ready: impl FnOnce())
     result
 }
 
-fn default_keystore() -> Arc<dyn core_agents::SecretStore> {
-    if cfg!(test) || harness_env("RESEARCHOS_IN_MEMORY_KEYSTORE").is_some() {
-        Arc::new(core_agents::WithEnvFallback::new(
-            core_agents::InMemoryStore::new(),
-        ))
-    } else {
-        Arc::new(core_agents::WithEnvFallback::new(
-            core_agents::KeyringStore::new(),
-        ))
-    }
-}
-
 pub struct AppState {
     pub app_data_dir: PathBuf,
-    pub keystore: Arc<dyn core_agents::SecretStore>,
     pub registry: Mutex<Registry>,
     pub active: RwLock<Option<Active>>,
     pub commands: Mutex<Vec<CommandEntry>>,
@@ -393,7 +325,6 @@ impl AppState {
         Self {
             library: RwLock::new(library),
             app_data_dir,
-            keystore: default_keystore(),
             registry: Mutex::new(registry),
             active: RwLock::new(None),
             commands: Mutex::new(Vec::new()),
@@ -454,13 +385,6 @@ impl AppState {
             .read()
             .as_ref()
             .map(|active| Arc::clone(&active.literature))
-            .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
-    }
-    pub fn agents(&self) -> Result<Arc<core_agents::AgentHub>, IpcError> {
-        self.active
-            .read()
-            .as_ref()
-            .map(|active| Arc::clone(&active.agents))
             .ok_or_else(|| IpcError::new(IpcErrorCode::NotFound, "no workspace is open"))
     }
 }
@@ -528,14 +452,8 @@ mod tests {
             core_domain::WorkspaceKind::Research,
         )
         .expect("workspace");
-        let active = Active::start(
-            ws,
-            Vec::new(),
-            state.sink.clone(),
-            Arc::clone(&state.keystore),
-            state.app_data_dir.clone(),
-        )
-        .expect("active with old registration snapshot");
+        let active = Active::start(ws, Vec::new(), state.sink.clone())
+            .expect("active with old registration snapshot");
         state.register_commands(vec![CommandEntry {
             id: "lab.runs".into(),
             title: "Open experiment ledger".into(),

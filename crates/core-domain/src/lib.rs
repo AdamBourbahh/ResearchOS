@@ -27,11 +27,11 @@ pub mod search;
 pub mod sota;
 pub mod workspace;
 
-pub use agent::{AgentProvider, AgentSession, ContextChip, TokenUsage};
+pub use agent::{ContextChip, TokenUsage};
 pub use agent_hub::{
-    AgentEvent, AgentSessionCreate, AgentSessionSummary, AgentTranscript, ChatMessage, ChatRole,
-    CliEvent, CliMode, CliSpawn, CliTemplate, ContextEstimate, LedgerRow, LedgerSummary, McpStatus,
-    McpToolInfo, ModelInfo, ModelPrice, ProviderStatus, StopReason,
+    AgentEvent, AssistantMode, AssistantRequest, AssistantStatus, AssistantTurn, ChatMessage,
+    ChatRole, CitationTarget, CliEvent, CliMode, CliSpawn, CliTemplate, McpStatus, McpToolInfo,
+    StopReason,
 };
 pub use error::{DomainError, IpcError, IpcErrorCode};
 pub use experiment::{ExperimentRun, HardwareInfo, LogFormat, MetricInfo, ParamValue, RunStatus};

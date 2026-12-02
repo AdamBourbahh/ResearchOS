@@ -36,13 +36,21 @@ export function termTheme(): ITheme {
 interface Props {
   template: CliTemplate;
   onExit: (code: number | null) => void;
+  /** Typed into the program (followed by Enter) once its start-up output settles. */
+  initialInput?: string;
 }
 
+/** Quiet time after the last start-up output before `initialInput` is typed. */
+export const INPUT_SETTLE_MS = 800;
+/** `initialInput` is typed after this long even if the program printed nothing. */
+export const INPUT_FALLBACK_MS = 3000;
+
 /** Owns one PTY session: spawn on mount, kill on unmount. Remount (key) to restart. */
-export default function XTermView({ template, onExit }: Props) {
+export default function XTermView({ template, onExit, initialInput }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const exit = useRef(onExit);
   exit.current = onExit;
+  const pendingInput = useRef(initialInput);
   const theme = useTheme((s) => s.theme);
   const term = useRef<Terminal | null>(null);
 
@@ -74,6 +82,18 @@ export default function XTermView({ template, onExit }: Props) {
     let exited = false;
     let disposed = false;
     const sink = createOutputSink((d) => t.write(d));
+    let inputTimer: ReturnType<typeof setTimeout> | undefined;
+    const typeInput = () => {
+      const text = pendingInput.current;
+      if (!text || pid === null || exited) return;
+      pendingInput.current = undefined;
+      void cliWrite(pid, `${text}\r`).catch(reportError);
+    };
+    const settleInput = (ms: number) => {
+      if (!pendingInput.current) return;
+      clearTimeout(inputTimer);
+      inputTimer = setTimeout(typeInput, ms);
+    };
 
     const input = t.onData((d) => {
       if (pid !== null && !exited) void cliWrite(pid, d).catch(reportError);
@@ -95,8 +115,10 @@ export default function XTermView({ template, onExit }: Props) {
     observer?.observe(el);
 
     void cliSpawn({ templateId: template.id, mode: "terminal", prompt: null, cols: t.cols, rows: t.rows }, (ev) => {
-      if (ev.type === "output") sink.push(ev.data);
-      else if (ev.type === "exited") {
+      if (ev.type === "output") {
+        sink.push(ev.data);
+        if (pid !== null) settleInput(INPUT_SETTLE_MS);
+      } else if (ev.type === "exited") {
         exited = true;
         sink.flush();
         if (!disposed) exit.current(ev.code);
@@ -109,6 +131,7 @@ export default function XTermView({ template, onExit }: Props) {
         }
         pid = id;
         t.focus();
+        settleInput(INPUT_FALLBACK_MS);
       },
       (e) => {
         if (!disposed) {
@@ -121,6 +144,7 @@ export default function XTermView({ template, onExit }: Props) {
     return () => {
       disposed = true;
       clearTimeout(resizeTimer);
+      clearTimeout(inputTimer);
       observer?.disconnect();
       input.dispose();
       sendSize.dispose();

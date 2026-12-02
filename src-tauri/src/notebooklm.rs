@@ -48,7 +48,7 @@ fn root(state: &AppState) -> Result<PathBuf, IpcError> {
 }
 
 /// A workspace-relative path that stays inside the workspace.
-fn safe_rel(rel: &str) -> Result<String, IpcError> {
+pub(crate) fn safe_rel(rel: &str) -> Result<String, IpcError> {
     let rel = rel.trim().replace('\\', "/");
     let path = Path::new(&rel);
     if rel.is_empty()
@@ -210,6 +210,15 @@ pub async fn nlm_sources(state: AppStateRef<'_>) -> Cmd<Vec<NlmSource>> {
     .await
 }
 
+/// Grounded answer from the notebook linked to the workspace at `root`, with citations
+/// mapped back to workspace files. Blocking.
+pub(crate) fn ask(state: &AppState, root: &Path, query: &NlmQuery) -> Result<NlmAnswer, IpcError> {
+    let b = binding::load(root)?;
+    let mut answer = nlm(state, root)?.query(&bound_notebook(&b)?, query)?;
+    binding::annotate_answer(&b, &mut answer);
+    Ok(answer)
+}
+
 /// Grounded answer from the linked notebook (only its sources; no local agent involved).
 #[tauri::command]
 pub async fn nlm_query(state: AppStateRef<'_>, query: NlmQuery) -> Cmd<NlmAnswer> {
@@ -218,13 +227,7 @@ pub async fn nlm_query(state: AppStateRef<'_>, query: NlmQuery) -> Cmd<NlmAnswer
     }
     let root = root(&state)?;
     let state = Arc::clone(&state);
-    blocking(move || {
-        let b = binding::load(&root)?;
-        let mut answer = nlm(&state, &root)?.query(&bound_notebook(&b)?, &query)?;
-        binding::annotate_answer(&b, &mut answer);
-        Ok(answer)
-    })
-    .await
+    blocking(move || ask(&state, &root, &query)).await
 }
 
 #[tauri::command]

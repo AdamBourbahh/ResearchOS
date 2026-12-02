@@ -61,8 +61,11 @@ export default function SettingsPane() {
           <div><button type="button" className={btn} disabled={exporting} onClick={() => void exportIcs()}>{exporting ? "Exporting…" : "Export .ics…"}</button></div>
         </Section>
         {workbenchVisible.agent && (
-          <Section title="Agents" hint="Provider keys and tool servers live in the Agent Hub. They are stored by the app, never in this window.">
-            <div><button type="button" className={btn} onClick={() => runCommand("agent.open")}>Open Agent Hub</button></div>
+          <Section title="Agents" hint="The Workspace Assistant runs your local CLI agents (Claude Code, Antigravity) with their own sign-in; no API keys are stored. The MCP server gives them this workspace's notes.">
+            <div className="flex gap-2">
+              <button type="button" className={btn} onClick={() => runCommand("agent.open")}>Toggle Assistant</button>
+              <button type="button" className={btn} onClick={() => runCommand("agent.mcp")}>MCP server settings</button>
+            </div>
           </Section>
         )}
       </div>

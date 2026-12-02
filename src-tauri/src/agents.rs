@@ -1,7 +1,6 @@
-//! Phase 5 commands: Agent Hub (providers, keystore, sessions, streaming turns,
-//! context estimation, cost ledger), PTY/structured CLI bridges and MCP server settings.
+//! Local CLI agent commands (PTY/structured bridges, trust), the MCP server settings and the
+//! workspace context source that renders pinned chips for the Workspace Assistant.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,42 +8,26 @@ use std::sync::Arc;
 use core_agents::cli::{
     CliProcesses, SpawnRequest, TrustStore, find_template, list_templates, resolve_program,
 };
-use core_agents::{
-    AgentError, AgentHub, ContextError, ContextSource, HubError, Secret, SecretStore,
-};
+use core_agents::{ContextError, ContextSource};
 use core_domain::{
-    AgentEvent, AgentRules, AgentSession, AgentSessionCreate, AgentSessionSummary, AgentTranscript,
-    CellValue, ChatMessage, ChatRole, CiteKey, CliEvent, CliSpawn, CliTemplate, ContextChip,
-    ContextEstimate, HypothesisId, IpcError, IpcErrorCode, LedgerSummary, McpStatus, NoteId,
-    ParamValue, ProviderStatus, RunId, SessionId, StopReason, TokenUsage, UnixMillis,
-    WORKSPACE_CONFIG_PATH, WorkspaceConfig, WorkspaceId,
+    AgentRules, CellValue, CiteKey, CliEvent, CliSpawn, CliTemplate, HypothesisId, IpcError,
+    IpcErrorCode, McpStatus, NoteId, ParamValue, RunId, WORKSPACE_CONFIG_PATH, WorkspaceConfig,
+    WorkspaceId,
 };
 use core_mcp::{DenyRules, McpError};
 use core_storage::literature::Literature;
 use core_storage::{Index, StorageError};
-use parking_lot::Mutex;
 use tauri::ipc::Channel;
-use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 
 use crate::commands::{AppStateRef, Cmd, blocking};
 use crate::state::AppState;
 
-const CLI_TRUST_FILE: &str = "cli-trust.json";
+pub(crate) const CLI_TRUST_FILE: &str = "cli-trust.json";
 const MCP_PERMISSIONS_FILE: &str = "mcp-permissions.json";
 const MCP_CONFIGS_DIR: &str = "mcp-configs";
-const MAX_KEY_BYTES: usize = 4096;
 const MAX_CLI_WRITE_BYTES: usize = 256 * 1024;
 const PAPER_PDF_CAP_BYTES: usize = 128 * 1024;
 const SOTA_CONTEXT_ROW_CAP: usize = 2_000;
-
-/// Reads `.researchos/workspace.toml` from `root`.
-pub(crate) fn read_workspace_config(root: &Path) -> Result<WorkspaceConfig, IpcError> {
-    let text = std::fs::read_to_string(root.join(WORKSPACE_CONFIG_PATH))
-        .map_err(|e| IpcError::new(IpcErrorCode::Io, format!("{WORKSPACE_CONFIG_PATH}: {e}")))?;
-    toml::from_str(&text)
-        .map_err(|e| IpcError::new(IpcErrorCode::Parse, format!("{WORKSPACE_CONFIG_PATH}: {e}")))
-}
 
 fn current_rules(root: &Path, fallback: &AgentRules) -> Result<AgentRules, ContextError> {
     match std::fs::read_to_string(root.join(WORKSPACE_CONFIG_PATH)) {
@@ -551,13 +534,13 @@ impl ContextSource for WorkspaceContextSource {
     }
 }
 
-struct WorkspaceHandles {
-    id: WorkspaceId,
-    root: PathBuf,
-    fallback: WorkspaceConfig,
-    agents: Arc<AgentHub>,
-    cli: Arc<CliProcesses>,
-    cancels: Arc<Mutex<HashMap<SessionId, (u64, CancellationToken)>>>,
+pub(crate) struct WorkspaceHandles {
+    pub id: WorkspaceId,
+    pub root: PathBuf,
+    pub fallback: WorkspaceConfig,
+    pub cli: Arc<CliProcesses>,
+    pub index: Arc<Index>,
+    pub literature: Arc<Literature>,
 }
 
 /// The deny rules for the open workspace (see [`effective_deny`]).
@@ -572,7 +555,7 @@ pub(crate) fn active_deny_rules(state: &AppState) -> Cmd<DenyRules> {
     .map_err(|e| IpcError::new(IpcErrorCode::Internal, e.to_string()))
 }
 
-fn workspace_handles(state: &AppState) -> Cmd<WorkspaceHandles> {
+pub(crate) fn workspace_handles(state: &AppState) -> Cmd<WorkspaceHandles> {
     let guard = state.active.read();
     let active = guard
         .as_ref()
@@ -581,13 +564,13 @@ fn workspace_handles(state: &AppState) -> Cmd<WorkspaceHandles> {
         id: active.workspace.id.clone(),
         root: PathBuf::from(&active.workspace.root),
         fallback: active.workspace.config.clone(),
-        agents: Arc::clone(&active.agents),
         cli: Arc::clone(&active.cli),
-        cancels: Arc::clone(&active.cancels),
+        index: Arc::clone(&active.index),
+        literature: Arc::clone(&active.literature),
     })
 }
 
-fn fresh_config(root: &Path, fallback: &WorkspaceConfig) -> Cmd<WorkspaceConfig> {
+pub(crate) fn fresh_config(root: &Path, fallback: &WorkspaceConfig) -> Cmd<WorkspaceConfig> {
     match std::fs::read_to_string(root.join(WORKSPACE_CONFIG_PATH)) {
         Ok(text) => toml::from_str(&text).map_err(|e| {
             IpcError::new(IpcErrorCode::Parse, format!("{WORKSPACE_CONFIG_PATH}: {e}"))
@@ -598,10 +581,6 @@ fn fresh_config(root: &Path, fallback: &WorkspaceConfig) -> Cmd<WorkspaceConfig>
             format!("{WORKSPACE_CONFIG_PATH}: {e}"),
         )),
     }
-}
-
-fn keystore_err(e: core_agents::keystore::KeystoreError) -> IpcError {
-    HubError::from(e).into()
 }
 
 const MCP_BIN_NAME: &str = if cfg!(windows) {
@@ -672,21 +651,50 @@ fn build_mcp_status(
     })
 }
 
-/// Writes `<app_data_dir>/mcp-configs/<ws_id>.json` when `all-in-one-mcp` exists so
-/// Claude Code CLI sessions receive `--mcp-config <path>`.
-fn prepare_cli_mcp_config(
+/// Writes `<app_data_dir>/mcp-configs/<ws_id>[-notebooklm].json` so Claude Code sessions
+/// receive `--mcp-config <path>`: the workspace's own `all-in-one-mcp` server, plus the Gemini
+/// Notebook `notebooklm-mcp` server only when `with_notebooklm` (Verifier/Editor runs of a
+/// linked workspace; its ~55 tools would bloat every other session). `None` when neither
+/// server is installed.
+pub(crate) fn prepare_cli_mcp_config(
     app_data_dir: &Path,
     workspace_id: &WorkspaceId,
     root: &Path,
+    with_notebooklm: bool,
 ) -> Option<PathBuf> {
-    let exe = find_mcp_exe()?;
-    let permissions_path = mcp_permissions_path(app_data_dir);
+    let mut servers = serde_json::Map::new();
+    if let Some(exe) = find_mcp_exe() {
+        let permissions_path = mcp_permissions_path(app_data_dir);
+        let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let own: serde_json::Value = serde_json::from_str(&core_mcp::client_config_json(
+            &exe,
+            &canonical,
+            &permissions_path,
+        ))
+        .ok()?;
+        if let Some(map) = own.get("mcpServers").and_then(serde_json::Value::as_object) {
+            servers.extend(map.clone());
+        }
+    }
+    if with_notebooklm && let Some(nlm_mcp) = resolve_program("notebooklm-mcp") {
+        servers.insert(
+            "notebooklm".into(),
+            serde_json::json!({ "command": nlm_mcp.to_string_lossy(), "args": [] }),
+        );
+    }
+    if servers.is_empty() {
+        return None;
+    }
     let dir = app_data_dir.join(MCP_CONFIGS_DIR);
     std::fs::create_dir_all(&dir).ok()?;
-    let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let json = core_mcp::client_config_json(&exe, &canonical, &permissions_path);
-    let path = dir.join(format!("{workspace_id}.json"));
-    write_atomic(&path, json.as_bytes()).ok()?;
+    let name = if with_notebooklm {
+        format!("{workspace_id}-notebooklm.json")
+    } else {
+        format!("{workspace_id}.json")
+    };
+    let path = dir.join(name);
+    let json = serde_json::to_vec_pretty(&serde_json::json!({ "mcpServers": servers })).ok()?;
+    write_atomic(&path, &json).ok()?;
     Some(path)
 }
 
@@ -703,219 +711,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     tmp.as_file().sync_all()?;
     tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
-}
-
-struct CancelGuard {
-    map: Arc<Mutex<HashMap<SessionId, (u64, CancellationToken)>>>,
-    id: SessionId,
-    seq: u64,
-}
-
-impl Drop for CancelGuard {
-    fn drop(&mut self) {
-        let mut guard = self.map.lock();
-        if guard
-            .get(&self.id)
-            .is_some_and(|(existing_seq, _)| *existing_seq == self.seq)
-        {
-            guard.remove(&self.id);
-        }
-    }
-}
-
-fn now_unix_ms() -> UnixMillis {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
-}
-
-#[tauri::command]
-pub async fn agent_providers(state: AppStateRef<'_>) -> Cmd<Vec<ProviderStatus>> {
-    let agents = state.agents()?;
-    blocking(move || Ok(agents.providers())).await
-}
-
-/// Validates the pasted key and moves it into a wiped-on-drop [`Secret`]; the plain `String`
-/// received over IPC is zeroized as soon as this returns.
-fn take_secret(key: String) -> Result<Secret, IpcError> {
-    let key = zeroize::Zeroizing::new(key);
-    let trimmed = key.trim();
-    if trimmed.is_empty() || trimmed.len() > MAX_KEY_BYTES {
-        return Err(IpcError::new(
-            IpcErrorCode::InvalidInput,
-            "API key must be non-empty and at most 4 KiB",
-        ));
-    }
-    Ok(Secret::new(trimmed))
-}
-
-#[tauri::command]
-pub async fn agent_key_set(state: AppStateRef<'_>, provider_id: String, key: String) -> Cmd<()> {
-    let secret = take_secret(key)?;
-    if let Ok(agents) = state.agents() {
-        agents.provider_for(&provider_id)?;
-    }
-    let keystore: Arc<dyn SecretStore> = Arc::clone(&state.keystore);
-    blocking(move || keystore.set(&provider_id, &secret).map_err(keystore_err)).await
-}
-
-#[tauri::command]
-pub async fn agent_key_delete(state: AppStateRef<'_>, provider_id: String) -> Cmd<()> {
-    let keystore: Arc<dyn SecretStore> = Arc::clone(&state.keystore);
-    blocking(move || keystore.delete(&provider_id).map_err(keystore_err)).await
-}
-
-#[tauri::command]
-pub async fn agent_sessions(state: AppStateRef<'_>) -> Cmd<Vec<AgentSessionSummary>> {
-    let agents = state.agents()?;
-    blocking(move || Ok(agents.list_sessions()?)).await
-}
-
-#[tauri::command]
-pub async fn agent_session_create(
-    state: AppStateRef<'_>,
-    create: AgentSessionCreate,
-) -> Cmd<AgentSession> {
-    let agents = state.agents()?;
-    blocking(move || Ok(agents.create_session(create)?)).await
-}
-
-#[tauri::command]
-pub async fn agent_session_get(state: AppStateRef<'_>, id: SessionId) -> Cmd<AgentTranscript> {
-    let agents = state.agents()?;
-    blocking(move || Ok(agents.load_session(&id)?)).await
-}
-
-#[tauri::command]
-pub async fn agent_session_rename(
-    state: AppStateRef<'_>,
-    id: SessionId,
-    title: String,
-) -> Cmd<AgentSession> {
-    let agents = state.agents()?;
-    blocking(move || Ok(agents.rename_session(&id, &title)?)).await
-}
-
-#[tauri::command]
-pub async fn agent_session_delete(state: AppStateRef<'_>, id: SessionId) -> Cmd<bool> {
-    let agents = state.agents()?;
-    blocking(move || Ok(agents.delete_session(&id)?)).await
-}
-
-#[tauri::command]
-pub async fn agent_estimate(
-    state: AppStateRef<'_>,
-    id: SessionId,
-    chips: Vec<ContextChip>,
-    draft: String,
-) -> Cmd<ContextEstimate> {
-    let ws = workspace_handles(&state)?;
-    blocking(move || {
-        let cfg = fresh_config(&ws.root, &ws.fallback)?;
-        ws.agents.set_rules(cfg.agent_rules);
-        Ok(ws.agents.estimate(&id, &chips, &draft)?)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn agent_cancel(state: AppStateRef<'_>, id: SessionId) -> Cmd<()> {
-    let ws = workspace_handles(&state)?;
-    let token = ws.cancels.lock().get(&id).map(|(_, t)| t.clone());
-    if let Some(token) = token {
-        token.cancel();
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn agent_ledger(state: AppStateRef<'_>, since: Option<UnixMillis>) -> Cmd<LedgerSummary> {
-    let agents = state.agents()?;
-    blocking(move || Ok(agents.ledger_summary(since)?)).await
-}
-
-#[tauri::command]
-pub async fn agent_send(
-    state: AppStateRef<'_>,
-    id: SessionId,
-    text: String,
-    chips: Vec<ContextChip>,
-    on_event: Channel<AgentEvent>,
-) -> Cmd<()> {
-    if text.trim().is_empty() {
-        return Err(IpcError::new(
-            IpcErrorCode::InvalidInput,
-            "message text cannot be empty",
-        ));
-    }
-    let ws = workspace_handles(&state)?;
-    let (root, fallback, agents_sync) =
-        (ws.root.clone(), ws.fallback.clone(), Arc::clone(&ws.agents));
-    blocking(move || {
-        let cfg = fresh_config(&root, &fallback)?;
-        agents_sync.set_rules(cfg.agent_rules);
-        Ok(())
-    })
-    .await?;
-
-    static CANCEL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let seq = CANCEL_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let cancel = CancellationToken::new();
-    {
-        let mut map = ws.cancels.lock();
-        if map.contains_key(&id) {
-            return Err(HubError::Busy(id.to_string()).into());
-        }
-        map.insert(id.clone(), (seq, cancel.clone()));
-    }
-    let _guard = CancelGuard {
-        map: Arc::clone(&ws.cancels),
-        id: id.clone(),
-        seq,
-    };
-
-    let (tx, mut rx) = mpsc::channel::<AgentEvent>(64);
-    let forward = async {
-        let mut last_usage = TokenUsage::default();
-        let mut saw_error = false;
-        while let Some(ev) = rx.recv().await {
-            if let AgentEvent::Usage { usage } = &ev {
-                last_usage = *usage;
-            }
-            match ev {
-                AgentEvent::Error { ref code, .. } if code == "cancelled" => {
-                    let _ = on_event.send(AgentEvent::Completed {
-                        stop_reason: StopReason::Cancelled,
-                        message: ChatMessage {
-                            role: ChatRole::Assistant,
-                            text: String::new(),
-                            native: None,
-                            at: now_unix_ms(),
-                        },
-                        usage: last_usage,
-                        detail: None,
-                    });
-                }
-                AgentEvent::Error { .. } => {
-                    saw_error = true;
-                    let _ = on_event.send(ev);
-                }
-                other => {
-                    let _ = on_event.send(other);
-                }
-            }
-        }
-        saw_error
-    };
-
-    let (result, saw_error) = tokio::join!(ws.agents.send(&id, text, chips, tx, cancel), forward);
-    match result {
-        Ok(_) | Err(HubError::Agent(AgentError::Cancelled)) => Ok(()),
-        Err(_) if saw_error => Ok(()),
-        Err(e) => Err(e.into()),
-    }
 }
 
 #[tauri::command]
@@ -961,7 +756,7 @@ pub async fn cli_spawn(
         let cfg = fresh_config(&ws.root, &ws.fallback)?;
         let trust = TrustStore::load(&app_data_dir.join(CLI_TRUST_FILE))?;
         let template = find_template(&ws.root, &spawn.template_id)?;
-        let mcp_cfg = prepare_cli_mcp_config(&app_data_dir, &ws.id, &ws.root);
+        let mcp_cfg = prepare_cli_mcp_config(&app_data_dir, &ws.id, &ws.root, false);
         let req = SpawnRequest {
             workspace: &ws.id,
             root: &ws.root,
@@ -1060,7 +855,7 @@ pub async fn mcp_write_approve(state: AppStateRef<'_>, approved: bool) -> Cmd<Mc
 mod tests {
     use super::*;
     use core_agents::ContextComposer;
-    use core_domain::{EntityRef, WorkspaceKind};
+    use core_domain::{ContextChip, EntityRef, WorkspaceKind};
     use core_storage::Registry;
 
     struct EnvFixture {
@@ -1174,14 +969,6 @@ mod tests {
         write_file(&deps, MCP_BIN_NAME, "bundled");
         assert_eq!(find_mcp_exe_in(&deps, false), Some(deps.join(MCP_BIN_NAME)));
         assert_eq!(find_mcp_exe_in(&deps, true), Some(deps.join(MCP_BIN_NAME)));
-    }
-
-    #[test]
-    fn key_input_is_validated_trimmed_and_moved_into_a_secret() {
-        let secret = take_secret("  sk-ant-123 \n".into()).expect("secret");
-        assert_eq!(secret.expose(), "sk-ant-123");
-        assert!(take_secret("   ".into()).is_err());
-        assert!(take_secret("k".repeat(MAX_KEY_BYTES + 1)).is_err());
     }
 
     #[test]

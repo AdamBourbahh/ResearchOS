@@ -482,7 +482,10 @@ mod tests {
         let runner = crate::ProcessRunner::new("nlm".into(), crate::Children::default());
         let nlm = Nlm::new(runner);
         let health = nlm.health().expect("health");
-        assert!(matches!(health, NlmHealth::Authenticated { .. }), "{health:?}");
+        assert!(
+            matches!(health, NlmHealth::Authenticated { .. }),
+            "{health:?}"
+        );
         nlm.notebooks().expect("notebooks");
     }
 

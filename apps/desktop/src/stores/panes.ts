@@ -43,7 +43,8 @@ interface PanesState extends PaneState {
   showStudy: (tab: StudyTab) => void;
   showData: (tab: DataTab) => void;
   showCli: (templateId: string | null) => void;
-  showFile: (path: string, fileKind: FileKind) => void;
+  /** `page`: open a PDF at this 1-based page. */
+  showFile: (path: string, fileKind: FileKind, page?: number) => void;
   showPlanner: (kind: PlannerKind) => void;
   setGraphScope: (leafId: string, scope: GraphScope) => void;
   remapNotePaths: (from: string, to: string | null, directory: boolean) => Promise<void>;
@@ -96,7 +97,7 @@ export const usePanes = create<PanesState>((set, get) => ({
   showStudy: (tab) => set((s) => openStudy(s, tab)),
   showData: (tab) => set((s) => openData(s, tab)),
   showCli: (templateId) => set((s) => openCli(s, templateId)),
-  showFile: (path, fileKind) => set((s) => openFile(s, path, fileKind)),
+  showFile: (path, fileKind, page) => set((s) => openFile(s, path, fileKind, page)),
   showPlanner: (kind) => set((s) => openPlanner(s, kind)),
   setGraphScope: (leafId, scope) => set((s) => setGraphScope(s, leafId, scope)),
   remapNotePaths: async (from, to, directory) => {

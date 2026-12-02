@@ -9,35 +9,15 @@ publish.workspace = true
 
 [dependencies]
 core-domain = { path = "../core-domain" }
-async-trait = "0.1"
-keyring = { version = "3.6", default-features = false }
 parking_lot.workspace = true
 portable-pty = "0.9"
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2"] }
 serde.workspace = true
-serde_json = { workspace = true, features = ["raw_value"] }
+serde_json.workspace = true
 sha2 = "0.11"
 tempfile.workspace = true
 thiserror.workspace = true
-tiktoken-rs = "0.12"
-tokio = { version = "1", default-features = false, features = ["sync", "time", "macros", "rt"] }
-tokio-util = { version = "0.7", default-features = false }
 toml.workspace = true
 which = "8"
-zeroize = { version = "1", features = ["derive"] }
-
-# OS credential stores: Windows Credential Manager, macOS/iOS Keychain, Linux Secret Service.
-[target.'cfg(windows)'.dependencies]
-keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
-
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
-keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
-
-[dev-dependencies]
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "time"] }
 
 [lints]
 workspace = true

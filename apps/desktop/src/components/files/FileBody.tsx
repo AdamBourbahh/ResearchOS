@@ -20,7 +20,7 @@ const Markdown = lazy(() => import("../agent/Markdown").then((m) => ({ default: 
 export type BodySize = "panel" | "pane";
 
 /** Renders one `PreviewView`; shared by the Files preview panel and the file pane. */
-export function FileBody({ path, name, view, size }: { path: string; name: string; view: PreviewView; size: BodySize }) {
+export function FileBody({ path, name, view, size, page }: { path: string; name: string; view: PreviewView; size: BodySize; page?: number }) {
   const pane = size === "pane";
   switch (view.view) {
     case "text":
@@ -55,7 +55,7 @@ export function FileBody({ path, name, view, size }: { path: string; name: strin
               <button type="button" className={btn} onClick={() => usePanes.getState().showLiterature({ type: "paper", key: view.paperKey as string })}>Open in reader with highlights</button>
             </div>
           )}
-          <FilePdf path={view.path} />
+          <FilePdf path={view.path} initialPage={page} />
         </div>
       );
     case "csv":
@@ -164,8 +164,8 @@ function NotebookOutputView({ output, options }: { output: NotebookOutput; optio
 const NO_HIGHLIGHTS: AnchoredHighlight[] = [];
 const noop = () => {};
 
-function FilePdf({ path }: { path: string }) {
-  const [page, setPage] = useState(1);
+function FilePdf({ path, initialPage = 1 }: { path: string; initialPage?: number }) {
+  const [page, setPage] = useState(initialPage);
   return (
     <Suspense fallback={<Loading />}>
       <PdfReader key={path} citeKey="" path={path} page={page} setPage={setPage} selected={undefined}

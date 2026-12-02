@@ -13,6 +13,9 @@ interface UiState {
   /** Navigation rail: icons only when false. */
   railExpanded: boolean;
   shortcutsOpen: boolean;
+  /** Right-hand Workspace Assistant panel. */
+  assistantOpen: boolean;
+  setAssistantOpen: (v: boolean) => void;
   toggleRail: () => void;
   setShortcutsOpen: (v: boolean) => void;
   showSidebar: () => void;
@@ -39,6 +42,8 @@ function readRail(): boolean {
 export const useUi = create<UiState>((set, get) => ({
   railExpanded: readRail(),
   shortcutsOpen: false,
+  assistantOpen: false,
+  setAssistantOpen: (assistantOpen) => set({ assistantOpen }),
   toggleRail: () => {
     const railExpanded = !get().railExpanded;
     set({ railExpanded });

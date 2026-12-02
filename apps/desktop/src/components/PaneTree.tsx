@@ -180,13 +180,13 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
         ) : content?.kind === "inbox" ? (
           <Suspense fallback={<Loading />}><InboxPane /></Suspense>
         ) : content?.kind === "file" ? (
-          <Suspense fallback={<Loading />}><FileViewer key={content.path} path={content.path} fileKind={content.fileKind} /></Suspense>
+          <Suspense fallback={<Loading />}><FileViewer key={`${content.path}#${content.page ?? 1}`} path={content.path} fileKind={content.fileKind} page={content.page} /></Suspense>
         ) : content?.kind === "data" ? (
           <Suspense fallback={<Loading />}><DataPane tab={content.tab} leafId={leaf.id} /></Suspense>
         ) : content?.kind === "study" ? (
           <Suspense fallback={<Loading />}><StudyPane tab={content.tab} leafId={leaf.id} /></Suspense>
         ) : content?.kind === "agent" ? (
-          <Suspense fallback={<Loading />}><AgentPane tab={content.tab} /></Suspense>
+          <Suspense fallback={<Loading />}><AgentPane /></Suspense>
         ) : content?.kind === "cli" ? (
           <Suspense fallback={<Loading />}><CliPane templateId={content.templateId} /></Suspense>
         ) : content?.kind === "literature" ? (

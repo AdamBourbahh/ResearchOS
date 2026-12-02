@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-assistant-record"
+description = "Enables the assistant_record command without any pre-configured scope."
+commands.allow = ["assistant_record"]
+
+[[permission]]
+identifier = "deny-assistant-record"
+description = "Denies the assistant_record command without any pre-configured scope."
+commands.deny = ["assistant_record"]

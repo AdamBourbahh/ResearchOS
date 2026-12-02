@@ -35,7 +35,7 @@ const ALL_ITEMS: readonly NavItem[] = [
   { id: "graph", label: "Graph", title: "Knowledge graph", command: "graph.global", chord: "m", icon: "graph", group: "work", kinds: ["graph"] },
   { id: "files", label: "Files", title: "Browse, tag and organise workspace files", command: "files.open", chord: "d", icon: "files", group: "work", kinds: ["files"] },
   { id: "inbox", label: "Inbox", title: "Captured files, links and text waiting to be filed", command: "inbox.open", chord: "i", icon: "inbox", group: "work", kinds: ["inbox"], badge: "inbox" },
-  { id: "agents", label: "Agents", title: "Agent Hub", command: "agent.open", chord: "a", icon: "agents", group: "tools", kinds: ["agent"], workbench: "agent" },
+  { id: "agents", label: "Agent tools", title: "Agent tools (MCP server)", command: "agent.mcp", chord: "a", icon: "agents", group: "tools", kinds: ["agent"], workbench: "agent" },
   { id: "cli", label: "Terminal", title: "Agent terminal", command: "cli.open", chord: "c", icon: "cli", group: "tools", kinds: ["cli"], workbench: "cli" },
   { id: "settings", label: "Settings", title: "Theme, notifications, import and export", command: "planner.settings", chord: ",", icon: "settings", group: "system", kinds: ["settings"] },
 ];

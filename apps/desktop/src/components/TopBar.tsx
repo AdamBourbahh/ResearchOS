@@ -15,6 +15,7 @@ export function TopBar() {
   const current = useWorkspace((s) => s.current);
   const sidebar = useUi((s) => s.sidebarOpen);
   const full = usePanes((s) => leaves(s.root).length >= MAX_PANES);
+  const assistant = useUi((s) => s.assistantOpen);
   return (
     <header className="flex shrink-0 items-center justify-between gap-x-2 border-b border-line bg-surface px-2">
       <div className="flex h-11 min-w-0 items-center gap-1">
@@ -30,6 +31,10 @@ export function TopBar() {
           <SearchIcon />
           <span>Search</span>
           <kbd className="hidden rounded border border-line px-1 font-mono text-2xs text-dim sm:inline">{formatShortcut("Ctrl+K")}</kbd>
+        </button>
+        <button type="button" aria-pressed={assistant} title={`Workspace Assistant (${formatShortcut("Ctrl+Shift+A")})`} onClick={() => runCommand("agent.open")}
+          className={`mr-1 h-8 rounded-md border px-2.5 text-sm ${assistant ? "border-accent bg-accent-dim text-fg" : "border-line-strong text-dim hover:border-accent hover:text-fg"}`}>
+          Assistant
         </button>
         <button type="button" aria-label="Split pane right" title={`Split pane right (${formatShortcut("Ctrl+\\")})`} disabled={full} className={iconBtn} onClick={() => runCommand("pane.splitRight")}>
           <SplitRightIcon />

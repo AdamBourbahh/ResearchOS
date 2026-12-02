@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-assistant-run"
+description = "Enables the assistant_run command without any pre-configured scope."
+commands.allow = ["assistant_run"]
+
+[[permission]]
+identifier = "deny-assistant-run"
+description = "Denies the assistant_run command without any pre-configured scope."
+commands.deny = ["assistant_run"]

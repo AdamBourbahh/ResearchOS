@@ -11,7 +11,6 @@ import { useEditorPrefs } from "./stores/editorPrefs";
 import { usePalette } from "./stores/palette";
 import { usePanes } from "./stores/panes";
 import { leaves, type PlannerKind } from "./lib/paneTree";
-import { useAgent } from "./stores/agent";
 import { useAgentContext } from "./stores/agentContext";
 import { currentChip } from "./lib/pinning";
 import { useTheme } from "./stores/theme";
@@ -158,7 +157,7 @@ export function runCommand(id: string): void {
       break;
     }
     case "agent.open":
-      if (hasWorkspace) panes.showAgent("chat");
+      if (hasWorkspace) useUi.getState().setAssistantOpen(!useUi.getState().assistantOpen);
       break;
     case "study.review":
       if (hasWorkspace) panes.showStudy("Review");
@@ -174,15 +173,6 @@ export function runCommand(id: string): void {
       break;
     case "study.export":
       if (hasWorkspace) panes.showStudy("Export");
-      break;
-    case "agent.newChat":
-      if (hasWorkspace) {
-        panes.showAgent("chat");
-        useAgent.getState().requestNewChat();
-      }
-      break;
-    case "agent.ledger":
-      if (hasWorkspace) panes.showAgent("ledger");
       break;
     case "agent.mcp":
       if (hasWorkspace) panes.showAgent("mcp");

@@ -1,52 +1,9 @@
-//! Agent hub sessions: provider selection, pinned context and token/cost telemetry.
+//! Pinned agent context and the token usage CLI agents report.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{EntityRef, SessionId, UnixMillis, WorkspaceId};
-
-/// Where completions come from. API providers stream over SSE; `cli` spawns a local,
-/// already-authenticated CLI (claude, codex, aider, ...) through a PTY.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
-#[ts(export)]
-pub enum AgentProvider {
-    Anthropic,
-    OpenAi,
-    DeepSeek,
-    Gemini,
-    /// Any OpenAI-compatible endpoint (Ollama, vLLM, OpenRouter, ...).
-    OpenAiCompatible {
-        endpoint: String,
-    },
-    /// Command template; `{prompt_file}` and `{cwd}` are substituted at spawn time.
-    Cli {
-        command: String,
-    },
-}
-
-impl AgentProvider {
-    /// API providers need a key from the keystore; CLI bridges use the CLI's own auth.
-    pub fn needs_api_key(&self) -> bool {
-        match self {
-            Self::Cli { .. } => false,
-            Self::OpenAiCompatible { endpoint } => !is_local_endpoint(endpoint),
-            _ => true,
-        }
-    }
-}
-
-fn is_local_endpoint(url: &str) -> bool {
-    let rest = url
-        .strip_prefix("http://")
-        .or_else(|| url.strip_prefix("https://"))
-        .unwrap_or(url);
-    let host = match rest.strip_prefix('[') {
-        Some(v6) => v6.split(']').next(),
-        None => rest.split(['/', ':']).next(),
-    };
-    matches!(host, Some("localhost" | "127.0.0.1" | "::1"))
-}
+use crate::EntityRef;
 
 /// An explicitly pinned piece of context (file, run, SOTA table, PDF highlight).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -96,69 +53,9 @@ impl TokenUsage {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct AgentSession {
-    pub id: SessionId,
-    pub workspace: WorkspaceId,
-    pub provider: AgentProvider,
-    pub model: String,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub context: Vec<ContextChip>,
-    #[serde(default)]
-    pub usage: TokenUsage,
-    #[ts(type = "number")]
-    pub started_at: UnixMillis,
-}
-
-impl AgentSession {
-    pub fn pinned_tokens(&self) -> u64 {
-        self.context.iter().map(|c| u64::from(c.est_tokens)).sum()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn provider_json_and_key_rules() {
-        let p: AgentProvider = serde_json::from_str(
-            r#"{"type":"openAiCompatible","endpoint":"http://localhost:11434/v1"}"#,
-        )
-        .expect("de");
-        assert!(!p.needs_api_key());
-        let remote = AgentProvider::OpenAiCompatible {
-            endpoint: "https://openrouter.ai/api/v1".into(),
-        };
-        assert!(remote.needs_api_key());
-        assert!(AgentProvider::Anthropic.needs_api_key());
-        assert!(
-            !AgentProvider::Cli {
-                command: "claude -p".into()
-            }
-            .needs_api_key()
-        );
-        assert_eq!(
-            serde_json::to_string(&AgentProvider::DeepSeek).expect("ser"),
-            r#"{"type":"deepSeek"}"#
-        );
-        assert!(
-            !AgentProvider::OpenAiCompatible {
-                endpoint: "http://[::1]:8000".into()
-            }
-            .needs_api_key()
-        );
-        assert!(
-            AgentProvider::OpenAiCompatible {
-                endpoint: "http://localhost.evil.com".into()
-            }
-            .needs_api_key()
-        );
-    }
 
     #[test]
     fn usage_accumulates_and_ratio() {
@@ -184,40 +81,5 @@ mod tests {
             ..TokenUsage::default()
         };
         assert!((v.cache_hit_ratio() - 0.6).abs() < 1e-12);
-    }
-
-    #[test]
-    fn session_round_trip_and_pinned_tokens() {
-        let s = AgentSession {
-            id: "s-1".parse().expect("id"),
-            workspace: "thesis".parse().expect("id"),
-            provider: AgentProvider::Cli {
-                command: "codex exec".into(),
-            },
-            model: "default".into(),
-            title: Some("ViT ablation".into()),
-            context: vec![
-                ContextChip {
-                    target: EntityRef::Run {
-                        id: "r1".parse().expect("id"),
-                    },
-                    label: "r1".into(),
-                    est_tokens: 800,
-                },
-                ContextChip {
-                    target: EntityRef::Sota {
-                        matrix: "vit".into(),
-                    },
-                    label: "vit".into(),
-                    est_tokens: 1200,
-                },
-            ],
-            usage: TokenUsage::default(),
-            started_at: 5,
-        };
-        assert_eq!(s.pinned_tokens(), 2000);
-        let back: AgentSession =
-            serde_json::from_str(&serde_json::to_string(&s).expect("ser")).expect("de");
-        assert_eq!(back, s);
     }
 }

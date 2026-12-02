@@ -10,6 +10,7 @@
 
 pub mod agent_context;
 pub mod binding;
+pub mod citation;
 pub mod nlm;
 pub mod runner;
 

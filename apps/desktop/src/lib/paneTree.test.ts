@@ -138,14 +138,14 @@ function findContent(s: ReturnType<typeof initialPaneState>, id: string) {
 }
 
 describe("agent and cli panes", () => {
-  it("opens the hub beside a note, then reuses the same pane for tab changes", async () => {
+  it("opens agent tools beside a note, then reuses the same pane", async () => {
     const { initialPaneState, openNoteInFocused, openAgent, openCli, leaves } = await import("./paneTree");
     let s = openNoteInFocused(initialPaneState(), "a");
-    s = openAgent(s, "chat");
+    s = openAgent(s, "mcp");
     expect(leaves(s.root).map((l) => l.content?.kind)).toEqual(["note", "agent"]);
-    s = openAgent(s, "ledger");
+    s = openAgent(s, "mcp");
     expect(leaves(s.root)).toHaveLength(2);
-    expect(leaves(s.root)[1]?.content).toEqual({ kind: "agent", tab: "ledger" });
+    expect(leaves(s.root)[1]?.content).toEqual({ kind: "agent", tab: "mcp" });
     s = openCli(s, "claude");
     expect(leaves(s.root).map((l) => l.content?.kind)).toEqual(["note", "agent", "cli"]);
     s = openCli(s, null);

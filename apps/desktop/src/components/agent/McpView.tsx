@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useAgent } from "../../stores/agent";
+import { useMcp } from "../../stores/mcp";
 import { formatArgv } from "../../stores/cli";
 import { notify } from "../../stores/toast";
 import { useWorkspace } from "../../stores/workspace";
@@ -16,10 +16,10 @@ export async function copyText(text: string, done: string): Promise<boolean> {
 }
 
 export function McpView() {
-  const mcp = useAgent((s) => s.mcp);
+  const mcp = useMcp((s) => s.mcp);
   const allowWrite = useWorkspace((s) => s.current?.config.agentRules.allowWriteTools ?? false);
   useEffect(() => {
-    void useAgent.getState().loadMcp();
+    void useMcp.getState().load();
   }, []);
 
   if (!mcp) return <p className="px-4 py-4 text-sm text-faint">Loading{"…"}</p>;
@@ -66,7 +66,7 @@ export function McpView() {
                   role="switch"
                   aria-label={t.name}
                   checked={t.enabled}
-                  onChange={(e) => void useAgent.getState().setMcpTool(t.name, e.target.checked)}
+                  onChange={(e) => void useMcp.getState().setTool(t.name, e.target.checked)}
                   className="mt-0.5 accent-[var(--color-accent)]"
                 />
                 <label htmlFor={`mcp-${t.name}`} className="min-w-0 flex-1">

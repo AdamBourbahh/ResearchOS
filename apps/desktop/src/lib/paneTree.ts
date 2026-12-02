@@ -7,7 +7,8 @@ export type LiteratureView =
   | { type: "paper"; key: string; page?: number; highlight?: string }
   | { type: "sota"; id?: string; row?: string; column?: string }
   | { type: "citations"; paper?: string };
-export type AgentTab = "chat" | "ledger" | "mcp";
+/** The Agent tools pane has one view (the MCP server); kept as a tab for pane-state shape. */
+export type AgentTab = "mcp";
 export type StudyTab = "Review" | "Concepts" | "Export";
 export type DataTab = "CSV sheet" | "Note views";
 /** Planner and settings areas: one pane per kind, no parameters. */
@@ -25,7 +26,7 @@ export type PaneContent =
   /** A CLI agent terminal; `templateId` null shows the template chooser. */
   | { kind: "cli"; templateId: string | null }
   /** Any non-note workspace file (image, PDF, media, archive, text...) in the file viewer. */
-  | { kind: "file"; path: string; fileKind: FileKind };
+  | { kind: "file"; path: string; fileKind: FileKind; page?: number };
 export interface PaneLeaf { type: "leaf"; id: string; content: PaneContent | null }
 export interface PaneSplit { type: "split"; id: string; dir: SplitDir; a: PaneNode; b: PaneNode }
 export type PaneNode = PaneLeaf | PaneSplit;
@@ -174,8 +175,8 @@ export function openCli(state: PaneState, templateId: string | null): PaneState 
 }
 
 /** Reuse the file viewer pane if one exists, else show the file beside the focused content. */
-export function openFile(state: PaneState, path: string, fileKind: FileKind): PaneState {
-  const content: PaneContent = { kind: "file", path, fileKind };
+export function openFile(state: PaneState, path: string, fileKind: FileKind, page?: number): PaneState {
+  const content: PaneContent = page ? { kind: "file", path, fileKind, page } : { kind: "file", path, fileKind };
   const existing = leaves(state.root).find((l) => l.content?.kind === "file");
   if (existing) return { ...setContent(state, existing.id, content), focusedId: existing.id };
   return openBeside(state, content);

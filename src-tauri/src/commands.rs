@@ -44,13 +44,7 @@ pub(crate) fn activate(state: &AppState, workspace: Workspace) -> Cmd<Workspace>
     // Drop the previous workspace first so its watcher stops before the new one starts.
     state.active.write().take();
     state.library_indexes.forget(&workspace.id);
-    let active = Active::start(
-        workspace.clone(),
-        commands,
-        state.sink.clone(),
-        Arc::clone(&state.keystore),
-        state.app_data_dir.clone(),
-    )?;
+    let active = Active::start(workspace.clone(), commands, state.sink.clone())?;
     state.install_active(active);
     state.registry.lock().touch(&workspace)?;
     Ok(workspace)

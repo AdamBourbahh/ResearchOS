@@ -12,8 +12,8 @@ import {
 } from "../ipc/workspace";
 import { emitApp, flushAll } from "../lib/bus";
 import { withoutInbox } from "../lib/inbox/workspace";
-import { useAgent } from "./agent";
 import { useAgentContext } from "./agentContext";
+import { useMcp } from "./mcp";
 import { useCli } from "./cli";
 import { useFiles } from "./files";
 import { usePanes } from "./panes";
@@ -53,7 +53,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
   let latestNotes = 0;
   async function enter(ws: Workspace): Promise<void> {
     usePanes.getState().reset();
-    useAgent.getState().reset();
+    useMcp.getState().reset();
     useAgentContext.getState().clear();
     useCli.setState({ templates: [], loaded: false });
     resetPlannerStores();

@@ -12,7 +12,7 @@ import { FileBody } from "./FileBody";
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; preview: FilePreview };
 
 /** Full-pane viewer for any workspace file that is not a note. */
-export default function FileViewer({ path, fileKind }: { path: string; fileKind: FileKind }) {
+export default function FileViewer({ path, fileKind, page }: { path: string; fileKind: FileKind; page?: number }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export default function FileViewer({ path, fileKind }: { path: string; fileKind:
         {load.state === "loading" ? <Loading /> : load.state === "error" ? (
           <p role="alert" className="px-3 py-2 text-sm text-err">{load.message}</p>
         ) : (
-          <FileBody path={path} name={name} view={previewView({ path, kind: fileKind }, load.preview)} size="pane" />
+          <FileBody path={path} name={name} view={previewView({ path, kind: fileKind }, load.preview)} size="pane" page={page} />
         )}
       </div>
     </div>

@@ -36,22 +36,64 @@ fn builtin(id: &str, label: &str, terminal: &[&str], structured: Option<&[&str]>
     }
 }
 
+/// Read-only Workspace Assistant template (Verifier mode): Claude Code in plan mode with the
+/// editing and shell tools denied.
+pub const CLAUDE_VERIFIER: &str = "claude-verifier";
+/// Read/write Workspace Assistant template (Editor mode): edits inside the workspace allowed.
+pub const CLAUDE_EDITOR: &str = "claude-editor";
+/// Antigravity CLI (interactive only; the assistant types its prompt into the terminal).
+pub const AGY: &str = "agy";
+
+const CLAUDE_STRUCTURED: [&str; 6] = [
+    "claude",
+    "-p",
+    "{prompt}",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+];
+
+fn with(base: &[&str], extra: &[&str]) -> Vec<String> {
+    base.iter().chain(extra).map(|s| (*s).to_owned()).collect()
+}
+
 /// Built-in templates (`trusted`/`available` are filled by [`list_templates`]).
 pub fn builtin_templates() -> Vec<CliTemplate> {
+    let mut verifier = builtin(
+        CLAUDE_VERIFIER,
+        "Claude Code · Verifier (read-only)",
+        &["claude", "--permission-mode", "plan"],
+        None,
+    );
+    verifier.structured = Some(with(
+        &CLAUDE_STRUCTURED,
+        &[
+            "--permission-mode",
+            "plan",
+            "--disallowedTools",
+            "Edit Write NotebookEdit Bash",
+        ],
+    ));
+    let mut editor = builtin(
+        CLAUDE_EDITOR,
+        "Claude Code · Editor",
+        &["claude", "--permission-mode", "acceptEdits"],
+        None,
+    );
+    editor.structured = Some(with(
+        &CLAUDE_STRUCTURED,
+        &["--permission-mode", "acceptEdits"],
+    ));
     vec![
         builtin(
             "claude",
             "Claude Code",
             &["claude"],
-            Some(&[
-                "claude",
-                "-p",
-                "{prompt}",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-            ]),
+            Some(&CLAUDE_STRUCTURED),
         ),
+        verifier,
+        editor,
+        builtin(AGY, "Antigravity CLI", &["agy"], None),
         builtin(
             "codex",
             "Codex CLI",
@@ -223,7 +265,7 @@ fn resolve_in(program: &str, path: Option<OsString>) -> Option<PathBuf> {
     None
 }
 
-/// Program + args for `mode` before substitution. The built-in claude template gets
+/// Program + args for `mode` before substitution. The built-in claude templates get
 /// `--mcp-config {mcp_config}` when `with_mcp` is set.
 pub fn mode_argv(
     template: &CliTemplate,
@@ -236,7 +278,7 @@ pub fn mode_argv(
             CliError::Unsupported(format!("{} has no structured mode", template.label))
         })?,
     };
-    if with_mcp && template.builtin && template.id == "claude" {
+    if with_mcp && template.builtin && template.terminal.first().is_some_and(|p| p == "claude") {
         argv.extend(strings(&CLAUDE_MCP_ARGS));
     }
     Ok(argv)
@@ -285,7 +327,36 @@ mod tests {
     fn builtins_match_the_contract() {
         let b = builtin_templates();
         let ids: Vec<_> = b.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, ["claude", "codex", "aider"]);
+        assert_eq!(
+            ids,
+            [
+                "claude",
+                CLAUDE_VERIFIER,
+                CLAUDE_EDITOR,
+                AGY,
+                "codex",
+                "aider"
+            ]
+        );
+        let verifier = b[1].structured.as_deref().expect("verifier");
+        assert!(
+            verifier
+                .windows(2)
+                .any(|w| w == ["--permission-mode", "plan"])
+        );
+        assert!(verifier.contains(&"Edit Write NotebookEdit Bash".to_owned()));
+        let editor = b[2].structured.as_deref().expect("editor");
+        assert!(
+            editor
+                .windows(2)
+                .any(|w| w == ["--permission-mode", "acceptEdits"])
+        );
+        assert_eq!(b[3].terminal, ["agy"]);
+        assert_eq!(b[3].structured, None);
+        let b: Vec<_> = b
+            .into_iter()
+            .filter(|t| !t.id.starts_with("claude-") && t.id != AGY)
+            .collect();
         assert_eq!(b[0].terminal, ["claude"]);
         assert_eq!(
             b[0].structured.as_deref().expect("structured"),
@@ -308,7 +379,13 @@ mod tests {
 
     #[test]
     fn mcp_args_only_for_builtin_claude() {
-        let b = builtin_templates();
+        let all = builtin_templates();
+        let s = mode_argv(&all[1], CliMode::Structured, true).expect("verifier argv");
+        assert_eq!(&s[s.len() - 2..], ["--mcp-config", "{mcp_config}"]);
+        let b: Vec<_> = all
+            .into_iter()
+            .filter(|t| !t.id.starts_with("claude-") && t.id != AGY)
+            .collect();
         let t = mode_argv(&b[0], CliMode::Terminal, true).expect("argv");
         assert_eq!(t, ["claude", "--mcp-config", "{mcp_config}"]);
         let s = mode_argv(&b[0], CliMode::Structured, true).expect("argv");
@@ -427,7 +504,7 @@ terminal = ["llm", "chat"]
         let custom = find_template(dir.path(), "shell").expect("custom");
         store.trust(&ws, &custom, &env).expect("trust");
         let all = list_templates(dir.path(), &ws, &env, &store).expect("list");
-        assert_eq!(all.len(), 4);
+        assert_eq!(all.len(), builtin_templates().len() + 1);
         let shell_t = all.iter().find(|t| t.id == "shell").expect("shell");
         assert!(shell_t.trusted && shell_t.available);
         assert!(!all[0].trusted);
