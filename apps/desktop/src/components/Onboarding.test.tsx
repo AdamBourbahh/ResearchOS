@@ -22,7 +22,7 @@ import { useUi } from "../stores/ui";
 import { useWorkspace } from "../stores/workspace";
 import { Onboarding } from "./Onboarding";
 
-const summary = (o: Partial<WorkspaceSummary> = {}): WorkspaceSummary => ({ id: "lab", name: "Lab", kind: "research", root: "C:/lab", lastOpened: 1, available: true, ...o });
+const summary = (o: Partial<WorkspaceSummary> = {}): WorkspaceSummary => ({ id: "lab", name: "Lab", kind: "research", subject: null, root: "C:/lab", lastOpened: 1, available: true, ...o });
 const opened = { id: "new", root: "C:/work/proj", config: { name: "Proj", kind: "project" }, lastOpened: 0 };
 
 beforeEach(() => {

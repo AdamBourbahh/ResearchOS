@@ -28,7 +28,7 @@ describe("chip list", () => {
   });
 
   it("turns palette hits into chips except commands", () => {
-    const hit = (kind: SearchHit["kind"]): SearchHit => ({ kind, refId: "r1", title: "T", snippet: null, titleMatches: [], score: 1 });
+    const hit = (kind: SearchHit["kind"]): SearchHit => ({ kind, refId: "r1", title: "T", snippet: null, titleMatches: [], score: 1, workspace: null });
     expect(chipFromHit(hit("paper"))?.target).toEqual({ type: "paper", key: "r1" });
     expect(chipFromHit(hit("sota"))?.target).toEqual({ type: "sota", matrix: "r1" });
     expect(chipFromHit(hit("run"))?.label).toBe("T");

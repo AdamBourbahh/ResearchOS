@@ -5,7 +5,16 @@ use std::fmt;
 use std::str::FromStr;
 use ts_rs::TS;
 
-use crate::{DomainError, NoteId, UnixMillis};
+use crate::{DomainError, NoteId, UnixMillis, WorkspaceId};
+
+/// A note in the open workspace (`workspace: None`) or in another workspace of the library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NoteRef {
+    pub workspace: Option<WorkspaceId>,
+    pub id: NoteId,
+}
 
 /// Kind of an outgoing reference. Mirrors the `links.kind` CHECK in `schema/schema.sql`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
@@ -63,6 +72,9 @@ pub struct Backlink {
     pub line: u32,
     /// The source line, trimmed to <= 200 chars around the link.
     pub context: String,
+    /// Workspace of a source in another workspace of the library; `None` = the open one.
+    #[serde(default)]
+    pub workspace: Option<WorkspaceId>,
 }
 
 /// A note that mentions this note's title or an alias in plain text without linking it.
@@ -128,12 +140,12 @@ pub struct CompletionItem {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export)]
 pub enum GraphScope {
+    /// Every note of the open workspace.
     Global,
+    /// Every note of every workspace in the library, with links between them.
+    Library,
     /// Neighbourhood of `note` up to `depth` hops (1..=3), both link directions.
-    Local {
-        note: NoteId,
-        depth: u32,
-    },
+    Local { note: NoteId, depth: u32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -158,6 +170,9 @@ pub struct GraphNode {
     pub x: f32,
     pub y: f32,
     pub degree: u32,
+    /// Workspace of a node from another workspace (library graph); `None` = the open one.
+    #[serde(default)]
+    pub workspace: Option<WorkspaceId>,
 }
 
 /// Edge between node indices into `GraphData.nodes`.

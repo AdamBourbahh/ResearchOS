@@ -77,6 +77,31 @@ pub fn init_shared(state: &AppState) {
         Ok(false) => {}
         Err(error) => eprintln!("[planner] migration to the shared planner failed: {error}"),
     }
+    match store::get_catalog(&root) {
+        Ok(catalog) => sync_subject_workspaces(state, None, &subject_names(&catalog)),
+        Err(error) => eprintln!("[planner] cannot read the subjects: {error}"),
+    }
+}
+
+fn subject_names(catalog: &SubjectCatalog) -> Vec<String> {
+    catalog.subjects.iter().map(|s| s.name.clone()).collect()
+}
+
+/// One workspace per subject in the library (see `library::sync_subject_workspaces`).
+fn sync_subject_workspaces(state: &AppState, before: Option<&[String]>, subjects: &[String]) {
+    let library = state.library.read().clone();
+    match core_storage::library::sync_subject_workspaces(&library, before, subjects) {
+        Ok(created) if !created.is_empty() => {
+            crate::trace(&format!("{} subject workspaces created", created.len()));
+        }
+        Ok(_) => {}
+        Err(error) => eprintln!("[planner] subject workspaces: {error}"),
+    }
+    if let Some(active) = state.active.write().as_mut()
+        && let Ok(ws) = core_storage::open_workspace(Path::new(&active.workspace.root))
+    {
+        active.workspace.config = ws.config;
+    }
 }
 
 /// All available registered workspaces as (id, root), plus the shared planner.
@@ -226,7 +251,18 @@ pub async fn planner_subjects_save(
     subjects: Vec<Subject>,
 ) -> Cmd<Vec<Subject>> {
     let root = data_root(&state, workspace.as_ref())?;
-    blocking(move || Ok(store::save_subjects(&root, subjects)?)).await
+    let shared = root == shared_root(&state);
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let before = subject_names(&store::get_catalog(&root)?);
+        let saved = store::save_subjects(&root, subjects)?;
+        if shared {
+            let names: Vec<String> = saved.iter().map(|s| s.name.clone()).collect();
+            sync_subject_workspaces(&state, Some(&before), &names);
+        }
+        Ok(saved)
+    })
+    .await
 }
 
 /// Every subject with its groups (shared by all workspaces).
@@ -242,7 +278,14 @@ pub async fn planner_catalog_save(
     catalog: SubjectCatalog,
 ) -> Cmd<SubjectCatalog> {
     let root = shared_root(&state);
-    blocking(move || Ok(store::save_catalog(&root, catalog)?)).await
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let before = subject_names(&store::get_catalog(&root)?);
+        let saved = store::save_catalog(&root, catalog)?;
+        sync_subject_workspaces(&state, Some(&before), &subject_names(&saved));
+        Ok(saved)
+    })
+    .await
 }
 
 #[tauri::command]

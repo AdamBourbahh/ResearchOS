@@ -6,7 +6,7 @@ vi.mock("../ipc/search", () => ({ searchQuery }));
 
 import { DEBOUNCE_MS, usePalette } from "./palette";
 
-const hit = (title: string): SearchHit => ({ kind: "note", refId: title, title, snippet: null, titleMatches: [], score: 1 });
+const hit = (title: string): SearchHit => ({ kind: "note", refId: title, title, snippet: null, titleMatches: [], score: 1, workspace: null });
 
 function deferred<T>() {
   let resolve!: (v: T) => void;

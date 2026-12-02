@@ -12,7 +12,7 @@ import { QuickCapture } from "./components/inbox/QuickCapture";
 import { installDropRouting } from "./lib/inbox/dragDrop";
 import { useInbox } from "./stores/inbox";
 import { useOnboarding } from "./stores/onboarding";
-import { commandEntries } from "./commands";
+import { commandEntries, subjectCommands } from "./commands";
 import { commandsRegister, appReady } from "./ipc/workspace";
 import { installKeymap } from "./keymap";
 import { installChords } from "./lib/planner/chords";
@@ -26,6 +26,7 @@ import { useWorkspace } from "./stores/workspace";
 export function App() {
   const booted = useWorkspace((s) => s.booted);
   const hasWorkspace = useWorkspace((s) => s.current !== null);
+  const recents = useWorkspace((s) => s.recents);
   const welcomeOpen = useUi((s) => s.welcomeOpen);
   const onboarding = useOnboarding((s) => s.phase !== "off");
 
@@ -37,7 +38,6 @@ export function App() {
       setActive: (active) => useInbox.getState().setDragging(active),
       capture: (capture) => void useInbox.getState().capture(capture, { announce: true }),
     });
-    void commandsRegister(commandEntries()).catch(reportError);
     void useWorkspace.getState().boot();
     const raf = requestAnimationFrame(() => {
       appReady()
@@ -52,6 +52,10 @@ export function App() {
       cancelAnimationFrame(raf);
     };
   }, []);
+
+  useEffect(() => {
+    void commandsRegister([...commandEntries(), ...subjectCommands(recents)]).catch(reportError);
+  }, [recents]);
 
   useEffect(() => {
     if (booted) useOnboarding.getState().evaluate();

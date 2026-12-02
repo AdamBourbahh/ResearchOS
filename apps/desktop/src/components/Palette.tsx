@@ -6,8 +6,12 @@ import { formatShortcut } from "../keymap";
 import { highlightSegments } from "../lib/highlight";
 import { chipFromHit } from "../lib/chips";
 import { workbenchVisible } from "../lib/workbenchVisibility";
+import { openNoteIn } from "../lib/noteActions";
+import { workspaceTag } from "../lib/workspace/subjects";
 import { useAgentContext } from "../stores/agentContext";
 import { useFiles } from "../stores/files";
+import { useSubjects } from "../stores/subjects";
+import { useWorkspace } from "../stores/workspace";
 import { isQuickAdd, quickAddText, usePalette } from "../stores/palette";
 import { QuickPreview, submitQuickAdd } from "./planner/QuickAdd";
 import { usePanes } from "../stores/panes";
@@ -31,7 +35,8 @@ const kindLabel = (hit: SearchHit): string => (isFileHit(hit) ? "Files" : KIND_L
 
 export function activateHit(hit: SearchHit): void {
   usePalette.getState().hide();
-  if (isFileHit(hit)) {
+  if (hit.workspace) void openNoteIn(hit.workspace, hit.refId);
+  else if (isFileHit(hit)) {
     usePanes.getState().showPlanner("files");
     void useFiles.getState().reveal(hit.refId.slice(FILE_REF.length));
   } else if (hit.kind === "command") runCommand(hit.refId);
@@ -45,7 +50,7 @@ export function activateHit(hit: SearchHit): void {
 
 /** "Pin to agent context": adds the hit as a context chip without leaving the palette. */
 export function pinHit(hit: SearchHit): boolean {
-  if (isFileHit(hit)) return false;
+  if (isFileHit(hit) || hit.workspace) return false;
   const chip = chipFromHit(hit);
   if (!chip) return false;
   useAgentContext.getState().pin(chip);
@@ -62,6 +67,8 @@ function PaletteDialog() {
   const query = usePalette((s) => s.query);
   const hits = usePalette((s) => s.hits);
   const selected = usePalette((s) => s.selected);
+  const recents = useWorkspace((s) => s.recents);
+  const subjects = useSubjects((s) => s.subjects);
   const listRef = useRef<HTMLUListElement>(null);
   const quickMode = isQuickAdd(query);
 
@@ -126,8 +133,9 @@ function PaletteDialog() {
           {hits.map((h, i) => {
             const prev = hits[i - 1];
             const sc = h.kind === "command" ? shortcutFor(h.refId) : null;
+            const tag = workspaceTag(h.workspace, recents, subjects);
             return (
-              <li key={`${h.kind}:${h.refId}`} role="presentation">
+              <li key={`${h.kind}:${h.workspace ?? ""}:${h.refId}`} role="presentation">
                 {kindLabel(h) !== (prev ? kindLabel(prev) : null) && <div className="px-3.5 pb-0.5 pt-2 text-2xs text-faint">{kindLabel(h)}</div>}
                 <div
                   id={`hit-${i}`}
@@ -150,7 +158,13 @@ function PaletteDialog() {
                     </span>
                     {h.snippet && <span className="ml-2 text-sm text-faint">{h.snippet}</span>}
                   </span>
-                  {workbenchVisible.agent && h.kind !== "command" && !isFileHit(h) && (
+                  {h.workspace && (
+                    <span className="flex max-w-[11rem] shrink-0 items-center gap-1 text-2xs text-dim" title={`In ${tag?.label ?? "another workspace"}: opening it switches workspace`}>
+                      {tag?.color && <span className="size-2 shrink-0 rounded-sm" style={{ backgroundColor: tag.color }} aria-hidden="true" />}
+                      <span className="truncate">{tag?.label ?? "Other workspace"}</span>
+                    </span>
+                  )}
+                  {workbenchVisible.agent && h.kind !== "command" && !isFileHit(h) && !h.workspace && (
                     <button
                       type="button"
                       tabIndex={-1}

@@ -58,7 +58,7 @@ export const usePalette = create<PaletteState>((set, get) => ({
   search: async (text) => {
     const mine = ++seq;
     try {
-      const hits = await searchQuery({ text, limit: RESULT_LIMIT, kinds });
+      const hits = await searchQuery({ text, limit: RESULT_LIMIT, kinds }, "library");
       if (mine !== seq) return;
       set({ hits, selected: 0 });
     } catch (e) {

@@ -7,6 +7,10 @@ import type { WorkspaceKind } from "./WorkspaceKind";
  */
 export type WorkspaceSummary = { id: WorkspaceId, name: string, kind: WorkspaceKind, 
 /**
+ * Subject this workspace belongs to, if any.
+ */
+subject: string | null, 
+/**
  * Absolute path of the workspace folder.
  */
 root: string, lastOpened: number, 

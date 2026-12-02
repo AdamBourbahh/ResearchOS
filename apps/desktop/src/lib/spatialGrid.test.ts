@@ -55,9 +55,9 @@ describe("SpatialGrid", () => {
 describe("graph model hit-testing", () => {
   const data = {
     nodes: [
-      { id: "a", title: "A", kind: "note" as const, x: 0, y: 0, degree: 2 },
-      { id: "b", title: "B", kind: "paper" as const, x: 100, y: 0, degree: 1 },
-      { id: "c", title: "C", kind: "missing" as const, x: 0, y: 100, degree: 1 },
+      { id: "a", title: "A", kind: "note" as const, x: 0, y: 0, degree: 2, workspace: null },
+      { id: "b", title: "B", kind: "paper" as const, x: 100, y: 0, degree: 1, workspace: null },
+      { id: "c", title: "C", kind: "missing" as const, x: 0, y: 100, degree: 1, workspace: null },
     ],
     edges: [
       { source: 0, target: 1, kind: "wikilink" as const },

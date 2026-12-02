@@ -393,11 +393,21 @@ pub fn quick_parse(root: &Path, input: &str, today: &str) -> Result<QuickTask> {
     if !date::is_valid_date(today) {
         return invalid("today must be YYYY-MM-DD");
     }
-    Ok(quick::parse_quick(
-        input,
-        &get_subjects(&super::subjects_root(root))?,
-        today,
-    ))
+    let subjects = get_subjects(&super::subjects_root(root))?;
+    let mut task = quick::parse_quick(input, &subjects, today);
+    if task.subject.is_none() {
+        // Inside a subject's workspace a task belongs to that subject unless it names another.
+        task.subject = crate::open_workspace(root)
+            .ok()
+            .and_then(|ws| ws.config.subject)
+            .and_then(|linked| {
+                subjects
+                    .iter()
+                    .find(|s| s.name.eq_ignore_ascii_case(&linked))
+                    .map(|s| s.name.clone())
+            });
+    }
+    Ok(task)
 }
 
 /// Parse quick-add text and create the task.
@@ -823,5 +833,24 @@ mod tests {
         );
         assert!(quick_add(dir.path(), &ws(), "   ", "2026-11-22").is_err());
         assert!(quick_parse(dir.path(), "x", "nope").is_err());
+    }
+
+    #[test]
+    fn quick_add_in_a_subject_workspace_defaults_to_that_subject() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Physics");
+        let mut created =
+            crate::create_workspace(&root, "Physics", core_domain::WorkspaceKind::Course).unwrap();
+        created.config.subject = Some("physics".into());
+        crate::save_config(&root, &created.config).unwrap();
+        let subjects = ["Physics", "Mathematics"].map(|name| Subject {
+            name: name.into(),
+            color: "#112233".into(),
+        });
+        super::super::files::save_subjects(&root, subjects.to_vec()).unwrap();
+        let plain = quick_parse(&root, "Lab report fri", "2026-11-22").unwrap();
+        assert_eq!(plain.subject.as_deref(), Some("Physics"));
+        let other = quick_parse(&root, "Exercises fri #math", "2026-11-22").unwrap();
+        assert_eq!(other.subject.as_deref(), Some("Mathematics"));
     }
 }

@@ -112,6 +112,21 @@ pub struct SearchHit {
     /// Char indices into `title` that matched the query (for highlighting).
     pub title_matches: Vec<u32>,
     pub score: f32,
+    /// Workspace of a note found in another workspace of the library; `None` = the open one.
+    #[serde(default)]
+    pub workspace: Option<crate::WorkspaceId>,
+}
+
+/// Which workspaces a palette search covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SearchScope {
+    /// Only the open workspace.
+    #[default]
+    Workspace,
+    /// The open workspace plus the notes of every other workspace in the library.
+    Library,
 }
 
 /// A palette command registered by the UI; ranked in Rust together with entities.

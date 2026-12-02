@@ -5,6 +5,7 @@ import type { SubjectGroup } from "../bindings/SubjectGroup";
 import { toIpcError } from "../ipc/core";
 import { plannerCatalog, plannerCatalogSave, plannerSubjectsSave } from "../ipc/planner";
 import { reportError } from "./toast";
+import { useWorkspace } from "./workspace";
 
 interface SubjectsState {
   subjects: Subject[];
@@ -55,6 +56,8 @@ export const useSubjects = create<SubjectsState>((set, get) => ({
     try {
       const saved = await plannerCatalogSave(catalog);
       if (mine === seq) set({ subjects: saved.subjects, groups: saved.groups });
+      // Saving can create, rename or unlink subject workspaces.
+      void useWorkspace.getState().refreshRecents();
       return true;
     } catch (e) {
       if (mine === seq) set(before);

@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use core_domain::{SyncConflict, SyncTool, WORKSPACE_CONFIG_PATH, Workspace};
+use core_domain::{SyncConflict, SyncTool, WORKSPACE_CONFIG_PATH, Workspace, WorkspaceKind};
 use walkdir::WalkDir;
 
 use crate::knowledge::is_link;
@@ -53,6 +53,100 @@ pub fn discover(library: &Path) -> Vec<Workspace> {
         .collect();
     found.sort_by(|a, b| a.root.cmp(&b.root));
     found
+}
+
+/// Give every subject its own workspace in the library and keep the links current. Run
+/// with `before = None` at startup (only creates and links) and with the previous subject
+/// names after a catalog save: a save that drops exactly one subject and adds exactly one
+/// is a rename (the workspace follows it); other dropped subjects leave their workspace
+/// unlinked. Workspaces are never deleted or moved. Returns the workspaces it created.
+pub fn sync_subject_workspaces(
+    library: &Path,
+    before: Option<&[String]>,
+    subjects: &[String],
+) -> Result<Vec<Workspace>> {
+    let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+    let inbox = canonical_path(&library.join("Inbox"));
+    let mut found: Vec<Workspace> = discover(library)
+        .into_iter()
+        .filter(|ws| Path::new(&ws.root) != inbox)
+        .collect();
+    let mut dirty = vec![false; found.len()];
+
+    if let Some(before) = before {
+        let removed: Vec<&String> = before
+            .iter()
+            .filter(|old| !subjects.iter().any(|s| same(s, old)))
+            .collect();
+        let added: Vec<&String> = subjects
+            .iter()
+            .filter(|new| !before.iter().any(|b| same(b, new)))
+            .collect();
+        let renamed = (removed.len() == 1 && added.len() == 1).then(|| (removed[0], added[0]));
+        for (ws, dirty) in found.iter_mut().zip(dirty.iter_mut()) {
+            let Some(linked) = ws.config.subject.clone() else {
+                continue;
+            };
+            if let Some((old, new)) = renamed
+                && same(&linked, old)
+            {
+                if same(&ws.config.name, old) {
+                    ws.config.name.clone_from(new);
+                }
+                ws.config.subject = Some(new.clone());
+                *dirty = true;
+            } else if removed.iter().any(|old| same(&linked, old)) {
+                ws.config.subject = None;
+                *dirty = true;
+            }
+        }
+    }
+
+    let mut missing = Vec::new();
+    for subject in subjects {
+        let subject = subject.trim();
+        if subject.is_empty() {
+            continue;
+        }
+        let linked = found.iter().position(|ws| {
+            ws.config
+                .subject
+                .as_deref()
+                .is_some_and(|s| same(s, subject))
+        });
+        let target = linked.or_else(|| {
+            found
+                .iter()
+                .position(|ws| ws.config.subject.is_none() && same(&ws.config.name, subject))
+        });
+        match target {
+            Some(i) => {
+                if found[i].config.subject.as_deref() != Some(subject) {
+                    found[i].config.subject = Some(subject.to_owned());
+                    dirty[i] = true;
+                }
+            }
+            None => missing.push(subject.to_owned()),
+        }
+    }
+
+    for (ws, dirty) in found.iter().zip(dirty) {
+        if dirty {
+            crate::workspace::save_config(Path::new(&ws.root), &ws.config)?;
+        }
+    }
+    let mut created = Vec::with_capacity(missing.len());
+    if !missing.is_empty() {
+        ensure_library(library)?;
+    }
+    for subject in missing {
+        let root = folder_for(library, &subject);
+        let mut ws = crate::create_workspace(&root, &subject, WorkspaceKind::Course)?;
+        ws.config.subject = Some(subject);
+        crate::workspace::save_config(&root, &ws.config)?;
+        created.push(ws);
+    }
+    Ok(created)
 }
 
 /// A free folder inside the library for a workspace called `name`: characters no OS
@@ -258,6 +352,86 @@ mod tests {
             .collect();
         assert_eq!(names, ["Algebra", "Thesis"]);
         assert!(discover(&lib.path().join("missing")).is_empty());
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn linked(library: &Path) -> Vec<(String, Option<String>)> {
+        discover(library)
+            .into_iter()
+            .map(|w| (w.config.name, w.config.subject))
+            .collect()
+    }
+
+    #[test]
+    fn every_subject_gets_one_workspace_and_reruns_change_nothing() {
+        let lib = tempfile::tempdir().expect("lib");
+        create_workspace(&lib.path().join("Inbox"), "Inbox", WorkspaceKind::General).expect("ws");
+        create_workspace(
+            &lib.path().join("algebra"),
+            "Algebra",
+            WorkspaceKind::Course,
+        )
+        .expect("ws");
+        create_workspace(
+            &lib.path().join("Thesis"),
+            "Thesis",
+            WorkspaceKind::Research,
+        )
+        .expect("ws");
+        let subjects = names(&["algebra", "Physics: Waves", "Inbox"]);
+        let created = sync_subject_workspaces(lib.path(), None, &subjects).expect("sync");
+        let created: Vec<_> = created.iter().map(|w| w.config.name.as_str()).collect();
+        assert_eq!(created, ["Physics: Waves", "Inbox"]);
+        assert!(lib.path().join("Physics- Waves/notes").is_dir());
+        assert!(
+            lib.path().join("Inbox (2)").is_dir(),
+            "the Inbox is never linked"
+        );
+        assert_eq!(
+            linked(lib.path()),
+            [
+                ("Inbox".into(), None),
+                ("Inbox".into(), Some("Inbox".into())),
+                ("Physics: Waves".into(), Some("Physics: Waves".into())),
+                ("Thesis".into(), None),
+                ("Algebra".into(), Some("algebra".into())),
+            ]
+        );
+        let ws = open_workspace(&lib.path().join("Physics- Waves")).expect("open");
+        assert_eq!(ws.config.kind, WorkspaceKind::Course);
+        let again = sync_subject_workspaces(lib.path(), Some(&subjects), &subjects).expect("sync");
+        assert!(again.is_empty());
+    }
+
+    #[test]
+    fn renames_follow_and_removed_subjects_only_unlink() {
+        let lib = tempfile::tempdir().expect("lib");
+        let before = names(&["Algebra", "Physics", "Chemistry"]);
+        sync_subject_workspaces(lib.path(), None, &before).expect("sync");
+        fs::write(lib.path().join("Algebra/notes/a.md"), "# A").expect("note");
+
+        let renamed = names(&["Linear algebra", "Physics", "Chemistry"]);
+        let created = sync_subject_workspaces(lib.path(), Some(&before), &renamed).expect("sync");
+        assert!(created.is_empty(), "a rename creates nothing");
+        let ws = open_workspace(&lib.path().join("Algebra")).expect("same folder");
+        assert_eq!(ws.config.name, "Linear algebra");
+        assert_eq!(ws.config.subject.as_deref(), Some("Linear algebra"));
+        assert!(lib.path().join("Algebra/notes/a.md").is_file());
+
+        let fewer = names(&["Linear algebra"]);
+        sync_subject_workspaces(lib.path(), Some(&renamed), &fewer).expect("sync");
+        let physics = open_workspace(&lib.path().join("Physics")).expect("kept");
+        assert_eq!(physics.config.subject, None);
+        assert_eq!(physics.config.name, "Physics");
+
+        // Startup never unlinks, even when the catalog is momentarily empty.
+        let startup = names(&[]);
+        sync_subject_workspaces(lib.path(), None, &startup).expect("sync");
+        let algebra = open_workspace(&lib.path().join("Algebra")).expect("ws");
+        assert_eq!(algebra.config.subject.as_deref(), Some("Linear algebra"));
     }
 
     #[test]

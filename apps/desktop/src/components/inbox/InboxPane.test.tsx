@@ -32,7 +32,7 @@ import { QuickCapture } from "./QuickCapture";
 const item = (name: string, over: Partial<InboxItem> = {}): InboxItem => ({ path: name, name, kind: "pdf", source: "file", added: Date.now() - 60_000, tags: [], summary: null, ...over });
 const ITEMS = [item("c.pdf"), item("b.pdf"), item("a.pdf")];
 const folder = (path: string): FileEntry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), kind: "folder", size: 0, modified: 0, tags: [], children: 0 });
-const ws = (id: string, name: string) => ({ id, name, kind: "research" as const, root: `C:/${id}`, lastOpened: 1, available: true });
+const ws = (id: string, name: string) => ({ id, name, kind: "research" as const, subject: null, root: `C:/${id}`, lastOpened: 1, available: true });
 
 const rows = () => screen.getAllByTestId("inbox-row");
 

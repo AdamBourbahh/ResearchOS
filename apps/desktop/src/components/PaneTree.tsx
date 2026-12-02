@@ -85,9 +85,9 @@ function PaneView({ leaf }: { leaf: PaneLeaf }) {
   const planner = content && isPlanner(content.kind) ? content.kind : null;
   const title =
     planner ? PLANNER_TITLE[planner] : content?.kind === "file" ? nameOf(content.path) : content?.kind === "data" ? "Data" : content?.kind === "study" ? "Study" : content?.kind === "agent" ? "Agent Hub" : content?.kind === "cli" ? "CLI agent" : content?.kind === "literature" ? "Literature" : content?.kind === "lab" ? "Lab" : content?.kind === "graph"
-      ? content.scope.type === "global"
-        ? "Graph"
-        : `Graph · ${graphNote?.title ?? content.scope.note}`
+      ? content.scope.type === "local"
+        ? `Graph · ${graphNote?.title ?? content.scope.note}`
+        : content.scope.type === "library" ? "Graph · Library" : "Graph"
       : (note?.title ?? (noteId ? "Loading…" : "Empty"));
 
   return (

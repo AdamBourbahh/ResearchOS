@@ -1,4 +1,5 @@
 import type { CommandEntry } from "./bindings/CommandEntry";
+import type { WorkspaceSummary } from "./bindings/WorkspaceSummary";
 import { workbenchVisible } from "./lib/workbenchVisibility";
 
 export interface CommandDef {
@@ -51,6 +52,7 @@ const commandDefinitions: readonly CommandDef[] = [
   { id: "pane.toggleBacklinks", title: "Toggle backlinks panel", shortcut: "Ctrl+Shift+B", keywords: ["backlinks", "links", "mentions", "linked", "unlinked"] },
   { id: "note.new", title: "New note", shortcut: "Ctrl+N", keywords: ["note", "create", "new", "file"] },
   { id: "graph.global", title: "Open global graph", shortcut: "Ctrl+Shift+G", keywords: ["graph", "network", "map", "links", "global"] },
+  { id: "graph.library", title: "Open library graph (every subject)", shortcut: null, keywords: ["graph", "library", "subjects", "asignaturas", "all", "workspaces"] },
   { id: "graph.local", title: "Open local graph of current note", shortcut: null, keywords: ["graph", "neighbours", "local", "links", "note"] },
   { id: "editor.toggleVim", title: "Toggle Vim mode in the editor", shortcut: null, keywords: ["vim", "editor", "keybindings", "modal"] },
   { id: "theme.toggle", title: "Toggle light/dark theme", shortcut: null, keywords: ["theme", "dark", "light", "appearance"] },
@@ -69,6 +71,20 @@ export const PALETTE_SHORTCUT = "Ctrl+K";
 
 export function commandEntries(): CommandEntry[] {
   return COMMANDS.map((c) => ({ id: c.id, title: c.title, keywords: c.keywords, shortcut: c.shortcut }));
+}
+
+/** Palette commands `subject.open:<workspace id>`, one per workspace linked to a subject. */
+export const SUBJECT_OPEN_PREFIX = "subject.open:";
+
+export function subjectCommands(recents: readonly WorkspaceSummary[]): CommandEntry[] {
+  return recents
+    .filter((w) => w.available && w.subject)
+    .map((w) => ({
+      id: `${SUBJECT_OPEN_PREFIX}${w.id}`,
+      title: `Open subject: ${w.subject}`,
+      keywords: ["subject", "asignatura", "workspace", "switch", w.name],
+      shortcut: null,
+    }));
 }
 
 export function shortcutFor(commandId: string): string | null {

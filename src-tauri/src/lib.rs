@@ -80,7 +80,10 @@ pub fn run() {
                             .map_err(core_domain::IpcError::from)
                             .and_then(|ws| commands::activate(&boot_state, ws))
                         {
-                            Ok(_) => trace("workspace opened"),
+                            Ok(_) => {
+                                trace("workspace opened");
+                                knowledge::warm_library(Arc::clone(&boot_state));
+                            }
                             Err(e) => {
                                 eprintln!("[all-in-one] could not open {}: {e}", root.display());
                             }
@@ -125,6 +128,7 @@ pub fn run() {
             knowledge::note_file_operation,
             knowledge::note_folder_create,
             knowledge::note_folders,
+            knowledge::note_locate,
             knowledge::note_resolve,
             knowledge::note_write,
             lab::hypotheses_list,

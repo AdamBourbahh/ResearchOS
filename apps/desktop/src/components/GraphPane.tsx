@@ -8,10 +8,14 @@ import { subscribeApp } from "../lib/bus";
 import { boundsOfXY, fitBounds, panBy, zoomAround, type Camera } from "../lib/graphCamera";
 import { buildGraphModel, hitNode, type GraphModel } from "../lib/graphModel";
 import { splitTarget } from "../lib/links";
-import { offerCreate } from "../lib/noteActions";
+import { offerCreate, openNoteIn } from "../lib/noteActions";
+import { subjectColor } from "../lib/planner/subjects";
+import { subjectOf, workspaceTag } from "../lib/workspace/subjects";
 import { usePanes } from "../stores/panes";
+import { useSubjects } from "../stores/subjects";
 import { useTheme } from "../stores/theme";
 import { reportError } from "../stores/toast";
+import { useWorkspace } from "../stores/workspace";
 
 const REQUERY_DEBOUNCE_MS = 400;
 const CLICK_SLOP_PX = 4;
@@ -42,7 +46,10 @@ function readColors(): Colors {
   };
 }
 
-const scopeKey = (s: GraphScope) => (s.type === "global" ? "global" : `local:${s.note}:${s.depth}`);
+const scopeKey = (s: GraphScope) => (s.type === "local" ? `local:${s.note}:${s.depth}` : s.type);
+
+/** Legend entry of the library graph: one per workspace that has nodes. */
+interface Legend { workspace: string | null; label: string; color: string }
 
 interface Props { leafId: string; scope: GraphScope; citations?: CitationGraph }
 
@@ -60,7 +67,15 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
   const raf = useRef(0);
   const pendingFit = useRef(true);
   const seq = useRef(0);
+  /** Library graph: node colour per workspace (`""` = the open one) and cross-workspace edges. */
+  const wsColors = useRef<Map<string, string> | null>(null);
+  const cross = useRef<Uint8Array | null>(null);
   const theme = useTheme((s) => s.theme);
+  const recents = useWorkspace((s) => s.recents);
+  const current = useWorkspace((s) => s.current);
+  const subjects = useSubjects((s) => s.subjects);
+  const [legend, setLegend] = useState<Legend[]>([]);
+  const library = scope.type === "library" && !citations;
   const lastNote = usePanes((s) => s.lastNoteId);
   const [info, setInfo] = useState<{ nodes: number; edges: number; truncated: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,11 +107,13 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
 
     // edges: plain ones in one path per style, incident ones on top in the accent colour
     const margin = 12;
-    const pass = (hotPass: boolean, style: number) => {
+    const crossing = cross.current;
+    const pass = (hotPass: boolean, style: number, crossPass = false) => {
       ctx.beginPath();
       let any = false;
       for (let k = 0; k < m.esrc.length; k++) {
-        if ((m.ekind[k] === 1 ? 1 : 0) !== style && !hotPass) continue;
+        if (!hotPass && (crossing?.[k] === 1) !== crossPass) continue;
+        if ((m.ekind[k] === 1 ? 1 : 0) !== style && !hotPass && !crossPass) continue;
         const a = m.esrc[k]!, b = m.edst[k]!;
         const isHot = hv >= 0 && (a === hv || b === hv);
         if (isHot !== hotPass) continue;
@@ -141,6 +158,14 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
     ctx.setLineDash([3, 3]);
     if (pass(false, 1)) ctx.stroke();
     ctx.setLineDash([]);
+    if (crossing) {
+      // links between subjects stand out from links inside one
+      ctx.strokeStyle = c.edgeHot;
+      ctx.globalAlpha = dimOthers ? 0.2 : 0.55;
+      ctx.lineWidth = 1.2;
+      if (pass(false, 0, true)) ctx.stroke();
+      ctx.lineWidth = 1;
+    }
     if (hv >= 0) {
       ctx.globalAlpha = 1;
       ctx.strokeStyle = c.edgeHot;
@@ -151,13 +176,18 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
 
     // nodes: batched by (kind, dimmed)
     const fills: string[] = [c.note, c.paper, c.missing];
+    const byWs = wsColors.current;
+    const noteFills = byWs ? [...new Set(byWs.values())] : [c.note];
+    const fillOf = (i: number) => (byWs ? byWs.get(m.data.nodes[i]!.workspace ?? "") ?? c.note : c.note);
     let visible = 0;
-    for (let kind = 0; kind < 3; kind++) {
+    const groups: [number, string][] = [...noteFills.map((f): [number, string] => [0, f]), [1, c.paper], [2, c.missing]];
+    for (const [kind, fill] of groups) {
       for (let dimmed = 0; dimmed < 2; dimmed++) {
         ctx.beginPath();
         let any = false;
         for (let i = 0; i < m.n; i++) {
           if (m.kind[i] !== kind) continue;
+          if (kind === 0 && fillOf(i) !== fill) continue;
           const isDim = dimOthers && !marks?.[i];
           if ((isDim ? 1 : 0) !== dimmed) continue;
           const sx = m.xs[i]! * zoom + ox, sy = m.ys[i]! * zoom + oy;
@@ -175,7 +205,7 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
           ctx.lineWidth = 1.3;
           ctx.stroke();
         } else {
-          ctx.fillStyle = fills[kind]!;
+          ctx.fillStyle = fill;
           ctx.fill();
         }
       }
@@ -249,6 +279,9 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
         const m = buildGraphModel(data);
         model.current = m;
         directed.current = citations?.edges;
+        cross.current = scope.type === "library" && !citations
+          ? Uint8Array.from(m.esrc, (a, k) => ((data.nodes[a]?.workspace ?? null) !== (data.nodes[m.edst[k]!]?.workspace ?? null) ? 1 : 0))
+          : null;
         hot.current = new Uint8Array(m.n);
         hover.current = -1;
         setInfo({ nodes: m.n, edges: m.esrc.length, truncated: data.truncated });
@@ -303,6 +336,28 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
     colors.current = null;
     render();
   }, [theme, render]);
+
+  // library graph: one colour per workspace (its subject's colour when it has one)
+  useEffect(() => {
+    if (!library) {
+      wsColors.current = null;
+      setLegend([]);
+      render();
+      return;
+    }
+    const ownSubject = current ? subjectOf(current.config, subjects) : null;
+    const ownLabel = ownSubject?.name ?? current?.config.name ?? "This workspace";
+    const entries: Legend[] = [{ workspace: null, label: ownLabel, color: ownSubject?.color ?? subjectColor(ownLabel, subjects)! }];
+    for (const w of recents) {
+      if (w.id === current?.id) continue;
+      const tag = workspaceTag(w.id, recents, subjects);
+      if (tag) entries.push({ workspace: w.id, label: tag.label, color: tag.color ?? subjectColor(tag.label, subjects)! });
+    }
+    wsColors.current = new Map(entries.map((e) => [e.workspace ?? "", e.color]));
+    const present = new Set((model.current?.data.nodes ?? []).map((n) => n.workspace ?? ""));
+    setLegend(entries.filter((e) => present.has(e.workspace ?? "")));
+    render();
+  }, [library, recents, subjects, current, render, info]);
 
   // size + pointer interaction
   useEffect(() => {
@@ -380,7 +435,8 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
       const i = hitNode(m, cam.current, size.current, p.x, p.y);
       if (i < 0) return;
       const node = m.data.nodes[i]!;
-      if (node.kind === "note") void usePanes.getState().openNoteBeside(node.id, leafId);
+      if (node.kind === "note" && node.workspace) void openNoteIn(node.workspace, node.id);
+      else if (node.kind === "note") void usePanes.getState().openNoteBeside(node.id, leafId);
       else if (node.kind === "paper") usePanes.getState().showLiterature({ type: "paper", key: node.id.replace(/^@/, "") });
       else offerCreate(node.title || splitTarget(node.id).page || node.id);
     };
@@ -430,7 +486,7 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
         ref={canvas}
         tabIndex={0}
         role="img"
-        aria-label={citations ? "Paper citation graph" : scope.type === "global" ? "Global knowledge graph" : "Local knowledge graph"}
+        aria-label={citations ? "Paper citation graph" : scope.type === "library" ? "Library knowledge graph" : scope.type === "global" ? "Global knowledge graph" : "Local knowledge graph"}
         onKeyDown={onKey}
         className="block touch-none"
       />
@@ -443,6 +499,27 @@ export default function GraphPane({ leafId, scope, citations }: Props) {
         {info?.truncated && <span className="text-warn">Truncated: only the best-connected nodes are shown</span>}
         <span>drag to pan {"·"} wheel to zoom {"·"} f to fit</span>
       </div>
+      {!citations && scope.type !== "local" && (
+        <div role="radiogroup" aria-label="Graph scope" className="absolute right-3 top-2 flex overflow-hidden rounded-md border border-line-strong bg-raised text-xs">
+          {([["global", "This workspace"], ["library", "Whole library"]] as const).map(([type, label]) => (
+            <button key={type} type="button" role="radio" aria-checked={scope.type === type}
+              onClick={() => scope.type !== type && usePanes.getState().setGraphScope(leafId, { type })}
+              className={`px-2.5 py-1 ${scope.type === type ? "bg-accent-dim text-fg" : "text-dim hover:bg-hover hover:text-fg"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {library && legend.length > 1 && (
+        <ul aria-label="Workspaces in the graph" className="pointer-events-none absolute bottom-2 right-3 flex max-w-[45%] flex-wrap justify-end gap-x-3 gap-y-0.5 text-2xs text-dim">
+          {legend.map((e) => (
+            <li key={e.workspace ?? ""} className="flex items-center gap-1">
+              <span className="size-2 rounded-full" style={{ backgroundColor: e.color }} aria-hidden="true" />
+              {e.label}
+            </li>
+          ))}
+        </ul>
+      )}
       {!loading && info && info.nodes === 0 && (
         <p className="absolute inset-0 flex items-center justify-center text-sm text-faint">{citations ? "Import papers to see their citation graph." : "No links to draw yet. Link notes with [[wikilinks]] and they appear here."}</p>
       )}

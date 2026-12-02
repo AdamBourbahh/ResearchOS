@@ -20,6 +20,7 @@ pub mod index;
 mod knowledge;
 pub mod lab;
 pub mod library;
+pub mod library_index;
 #[cfg(feature = "pdf")]
 pub mod literature;
 mod note;
@@ -42,7 +43,7 @@ pub use index::Index;
 pub use registry::Registry;
 pub use study::CardLocator;
 pub use watcher::WorkspaceWatcher;
-pub use workspace::{create_workspace, open_workspace, workspace_id_for};
+pub use workspace::{create_workspace, open_workspace, save_config, workspace_id_for};
 
 use core_domain::UnixMillis;
 

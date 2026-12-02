@@ -4,4 +4,4 @@ import type { NoteId } from "./NoteId";
 /**
  * Which part of the knowledge graph to lay out.
  */
-export type GraphScope = { "type": "global" } | { "type": "local", note: NoteId, depth: number, };
+export type GraphScope = { "type": "global" } | { "type": "library" } | { "type": "local", note: NoteId, depth: number, };

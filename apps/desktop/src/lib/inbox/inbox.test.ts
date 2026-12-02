@@ -125,7 +125,7 @@ describe("triage keys", () => {
 
 describe("Inbox workspace filtering", () => {
   it("hides only the global Inbox", () => {
-    const base = { id: "x", root: "C:/x", lastOpened: 0, available: true };
+    const base = { id: "x", root: "C:/x", subject: null, lastOpened: 0, available: true };
     const list = [{ ...base, name: "Inbox", kind: "general" as const }, { ...base, id: "lab", name: "Lab", kind: "research" as const }, { ...base, id: "i2", name: "Inbox", kind: "project" as const }];
     expect(withoutInbox(list).map((w) => w.id)).toEqual(["lab", "i2"]);
     expect(isInboxWorkspace(list[0] as never)).toBe(true);

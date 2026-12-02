@@ -84,6 +84,10 @@ describe("highlight segments", () => {
     expect(parts.filter((p) => p.hit).map((p) => p.text)).toEqual(["[[My Note|alias]]"]);
     expect(parts.map((p) => p.text).join("")).toBe("a [[Other]] b [[My Note|alias]] c");
   });
+  it("matches links into another workspace by the note after the subject", () => {
+    const parts = linkSegments("[[Physics:Waves]] and [[Algebra:Eigenvalues]]", ["notes/eigen", "eigen", "Eigenvalues"], "wikilink");
+    expect(parts.filter((p) => p.hit).map((p) => p.text)).toEqual(["[[Algebra:Eigenvalues]]"]);
+  });
   it("falls back to every link of the kind when none matches by name", () => {
     const parts = linkSegments("x [[A]] y", ["zzz"], "wikilink");
     expect(parts.filter((p) => p.hit)).toHaveLength(1);

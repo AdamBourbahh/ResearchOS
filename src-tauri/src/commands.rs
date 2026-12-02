@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 
 use core_domain::{
     CommandEntry, IndexEvent, IndexStats, IpcError, IpcErrorCode, NoteContent, NoteId, NoteSummary,
-    SearchHit, SearchQuery, Workspace, WorkspaceId, WorkspaceKind, WorkspaceSummary,
+    SearchHit, SearchQuery, SearchScope, Workspace, WorkspaceId, WorkspaceKind, WorkspaceSummary,
 };
 use tauri::State;
 use tauri::ipc::Channel;
@@ -43,6 +43,7 @@ pub(crate) fn activate(state: &AppState, workspace: Workspace) -> Cmd<Workspace>
     let commands = state.commands.lock().clone();
     // Drop the previous workspace first so its watcher stops before the new one starts.
     state.active.write().take();
+    state.library_indexes.forget(&workspace.id);
     let active = Active::start(
         workspace.clone(),
         commands,
@@ -98,7 +99,9 @@ pub async fn workspace_create(
             None => crate::library::new_workspace_root(&state, &name)?,
         };
         let ws = core_storage::create_workspace(&root, &name, kind)?;
-        activate(&state, ws)
+        let ws = activate(&state, ws)?;
+        crate::knowledge::warm_library(Arc::clone(&state));
+        Ok(ws)
     })
     .await
 }
@@ -110,7 +113,9 @@ pub async fn workspace_open(state: AppStateRef<'_>, root: String) -> Cmd<Workspa
     blocking(move || {
         state.wait_boot();
         let ws = core_storage::open_workspace(&root)?;
-        activate(&state, ws)
+        let ws = activate(&state, ws)?;
+        crate::knowledge::warm_library(Arc::clone(&state));
+        Ok(ws)
     })
     .await
 }
@@ -154,10 +159,23 @@ pub async fn commands_register(state: AppStateRef<'_>, commands: Vec<CommandEntr
     Ok(())
 }
 
+/// Palette search; `Library` scope adds the notes of every other workspace.
 #[tauri::command]
-pub async fn search_query(state: AppStateRef<'_>, query: SearchQuery) -> Cmd<Vec<SearchHit>> {
+pub async fn search_query(
+    state: AppStateRef<'_>,
+    query: SearchQuery,
+    scope: Option<SearchScope>,
+) -> Cmd<Vec<SearchHit>> {
     let index = state.index()?;
-    blocking(move || Ok(index.search(&query)?)).await
+    if scope != Some(SearchScope::Library) {
+        return blocking(move || Ok(index.search(&query)?)).await;
+    }
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let peers = crate::knowledge::peers(&state);
+        Ok(core_storage::library_index::search(&index, &peers, &query)?)
+    })
+    .await
 }
 
 #[tauri::command]

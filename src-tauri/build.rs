@@ -28,6 +28,7 @@ fn main() {
             "note_file_operation",
             "note_folder_create",
             "note_folders",
+            "note_locate",
             "note_resolve",
             "note_write",
             "hypotheses_list",

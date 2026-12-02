@@ -11,6 +11,10 @@ export type WorkspaceConfig = {
  */
 version: number, name: string, kind: WorkspaceKind, 
 /**
+ * Subject of the shared catalog this workspace belongs to (one workspace per subject).
+ */
+subject: string | null, 
+/**
  * Linked Git repository (path or remote URL) used for commit pinning.
  */
 gitRepo: string | null, agentRules: AgentRules, 

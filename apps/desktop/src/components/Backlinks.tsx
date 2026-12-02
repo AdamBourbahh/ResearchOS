@@ -5,8 +5,11 @@ import type { UnlinkedMention } from "../bindings/UnlinkedMention";
 import { linksBacklinks, linksUnlinked } from "../ipc/links";
 import { subscribeApp } from "../lib/bus";
 import { linkSegments, mentionSegments } from "../lib/links";
-import { usePanes } from "../stores/panes";
+import { openNoteIn } from "../lib/noteActions";
+import { workspaceTag } from "../lib/workspace/subjects";
+import { useSubjects } from "../stores/subjects";
 import { reportError } from "../stores/toast";
+import { useWorkspace } from "../stores/workspace";
 
 const VIRTUALIZE_OVER = 100;
 const REFRESH_DEBOUNCE_MS = 250;
@@ -15,20 +18,24 @@ const HEAD_H = 24;
 
 type Row =
   | { type: "section"; key: string; label: string; count: number }
-  | { type: "source"; key: string; title: string; count: number }
+  | { type: "source"; key: string; title: string; count: number; workspace: string | null }
   | { type: "linked"; key: string; item: Backlink }
   | { type: "unlinked"; key: string; item: UnlinkedMention }
   | { type: "empty"; key: string; text: string };
 
-/** Group mentions by source note, keeping the order Rust returned. */
+/** Group mentions by source note (and its workspace), keeping the order Rust returned. */
 export function buildRows(linked: readonly Backlink[], unlinked: readonly UnlinkedMention[]): Row[] {
   const rows: Row[] = [];
   rows.push({ type: "section", key: "s-linked", label: "Linked mentions", count: linked.length });
   if (linked.length === 0) rows.push({ type: "empty", key: "e-linked", text: "No notes link here yet." });
   const groups = new Map<string, Backlink[]>();
-  for (const b of linked) groups.set(b.source, [...(groups.get(b.source) ?? []), b]);
+  for (const b of linked) {
+    const key = `${b.workspace ?? ""}|${b.source}`;
+    groups.set(key, [...(groups.get(key) ?? []), b]);
+  }
   for (const [src, items] of groups) {
-    rows.push({ type: "source", key: `ls-${src}`, title: items[0]?.sourceTitle ?? src, count: items.length });
+    const first = items[0]!;
+    rows.push({ type: "source", key: `ls-${src}`, title: first.sourceTitle, count: items.length, workspace: first.workspace });
     items.forEach((item, i) => rows.push({ type: "linked", key: `l-${src}-${item.line}-${i}`, item }));
   }
   rows.push({ type: "section", key: "s-unlinked", label: "Unlinked mentions", count: unlinked.length });
@@ -36,7 +43,7 @@ export function buildRows(linked: readonly Backlink[], unlinked: readonly Unlink
   const ugroups = new Map<string, UnlinkedMention[]>();
   for (const u of unlinked) ugroups.set(u.source, [...(ugroups.get(u.source) ?? []), u]);
   for (const [src, items] of ugroups) {
-    rows.push({ type: "source", key: `us-${src}`, title: items[0]?.sourceTitle ?? src, count: items.length });
+    rows.push({ type: "source", key: `us-${src}`, title: items[0]?.sourceTitle ?? src, count: items.length, workspace: null });
     items.forEach((item, i) => rows.push({ type: "unlinked", key: `u-${src}-${item.line}-${i}`, item }));
   }
   return rows;
@@ -68,6 +75,8 @@ export function Backlinks({ noteId, title }: Props) {
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
+  const recents = useWorkspace((s) => s.recents);
+  const subjects = useSubjects((s) => s.subjects);
 
   const refresh = useCallback(async () => {
     const mine = ++seq.current;
@@ -107,7 +116,7 @@ export function Backlinks({ noteId, title }: Props) {
     overscan: 10,
   });
 
-  const open = (source: string, line: number) => void usePanes.getState().openNote(source, line);
+  const open = (source: string, line: number, workspace: string | null = null) => void openNoteIn(workspace, source, line);
 
   const renderRow = (r: Row): ReactNode => {
     switch (r.type) {
@@ -118,18 +127,26 @@ export function Backlinks({ noteId, title }: Props) {
             <span className="rounded-full bg-hover px-1.5 font-mono text-2xs tabular-nums text-dim">{r.count}</span>
           </div>
         );
-      case "source":
+      case "source": {
+        const tag = workspaceTag(r.workspace, recents, subjects);
         return (
           <div className="flex h-full items-center gap-2 px-3 text-sm text-fg">
             <span className="min-w-0 truncate">{r.title}</span>
             <span className="font-mono text-2xs tabular-nums text-faint">{r.count}</span>
+            {r.workspace && (
+              <span className="ml-auto flex shrink-0 items-center gap-1 text-2xs text-dim" title="In another workspace: opening it switches workspace">
+                {tag?.color && <span className="size-2 rounded-sm" style={{ backgroundColor: tag.color }} aria-hidden="true" />}
+                {tag?.label ?? "Other workspace"}
+              </span>
+            )}
           </div>
         );
+      }
       case "empty":
         return <div className="flex h-full items-center px-3 text-sm text-faint">{r.text}</div>;
       case "linked":
         return (
-          <RowButton line={r.item.line} onClick={() => open(r.item.source, r.item.line)}>
+          <RowButton line={r.item.line} onClick={() => open(r.item.source, r.item.line, r.item.workspace)}>
             <Marked parts={linkSegments(r.item.context, names, r.item.kind)} />
           </RowButton>
         );

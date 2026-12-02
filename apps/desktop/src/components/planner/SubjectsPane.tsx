@@ -4,6 +4,7 @@ import type { SubjectCatalog } from "../../bindings/SubjectCatalog";
 import type { SubjectGroup } from "../../bindings/SubjectGroup";
 import { SUBJECT_COLORS, groupLabel, groupOf, nextColor } from "../../lib/planner/subjects";
 import { useSubjects } from "../../stores/subjects";
+import { useWorkspace } from "../../stores/workspace";
 import { EditIcon, PlusIcon, TrashIcon } from "../Icons";
 import { Empty, Loading, btn as baseBtn, btnPrimary as basePrimary, field, iconBtn, mono } from "./ui";
 
@@ -72,7 +73,7 @@ export default function SubjectsPane() {
           ))}
           <GroupRow label="Not in a group" count={ungrouped.length} depth={0} active={current === null} muted onClick={() => setSelected(null)} />
         </ul>
-        <p className="border-t border-line px-3 py-2 text-2xs text-faint">Subjects are shared by every workspace and sync with your library.</p>
+        <p className="border-t border-line px-3 py-2 text-2xs text-faint">Subjects are shared by every workspace and sync with your library. Each subject gets its own workspace.</p>
       </nav>
       <div className="min-w-0 flex-1 overflow-auto">
         {subjects.length === 0 && groups.length === 0 ? (
@@ -166,10 +167,19 @@ function SubjectList({ title, names, subjects, groups, save }: {
 function SubjectRow({ subject, subjects, groups, save }: { subject: Subject; subjects: Subject[]; groups: SubjectGroup[]; save: (next: Partial<SubjectCatalog>) => Promise<boolean> }) {
   const [confirming, setConfirming] = useState(false);
   const group = groupOf(subject.name, groups);
+  const workspace = useWorkspace((s) => s.recents.find((w) => w.available && w.subject?.toLowerCase() === subject.name.toLowerCase()) ?? null);
+  const isCurrent = useWorkspace((s) => !!workspace && s.current?.id === workspace.id);
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-3 py-2">
       <span className="size-3 shrink-0 rounded-sm" style={{ backgroundColor: subject.color }} aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate text-base font-medium">{subject.name}</span>
+      {workspace && (
+        <button type="button" className={btn} disabled={isCurrent} aria-label={`Open the ${subject.name} workspace`}
+          title={isCurrent ? "This workspace is open" : `Work in ${subject.name} (${workspace.root})`}
+          onClick={() => void useWorkspace.getState().open(workspace.root)}>
+          {isCurrent ? "Current" : "Open"}
+        </button>
+      )}
       <div role="radiogroup" aria-label={`Colour of ${subject.name}`} className="flex gap-1">
         {SUBJECT_COLORS.map((c) => (
           <button key={c} type="button" role="radio" aria-checked={subject.color === c} aria-label={`Colour ${c}`}

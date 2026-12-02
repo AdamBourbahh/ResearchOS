@@ -440,7 +440,63 @@ impl Index {
                     kind: r.kind,
                     line: r.line,
                     context: r.context,
+                    workspace: None,
                 })
+            })
+            .collect())
+    }
+
+    /// Keys of `id` that resolve to it in this workspace (id, stem, title, aliases).
+    pub fn owned_note_keys(&self, id: &NoteId) -> Result<Vec<String>> {
+        owned_keys(&self.reader.lock(), id.as_str())
+    }
+
+    /// Wikilinks and transclusions whose lowercased target is one of `keys`, sorted like
+    /// [`Index::backlinks`]. Used for links that point into another workspace.
+    pub fn links_to_keys(&self, keys: &[String]) -> Result<Vec<Backlink>> {
+        let reader = self.reader.lock();
+        let mut stmt = reader.prepare_cached(
+            "SELECT n.id, n.title, l.kind, l.line, l.col, l.context
+             FROM links l JOIN notes n ON n.path = l.src
+             WHERE l.dst_key = ?1 AND l.kind IN ('wikilink', 'transclude')",
+        )?;
+        let mut rows: Vec<(BacklinkRow, NoteId)> = Vec::new();
+        for key in keys {
+            let found = stmt.query_map(params![key], |r| {
+                Ok(BacklinkRow {
+                    source: r.get(0)?,
+                    title: r.get(1)?,
+                    kind: r.get::<_, String>(2)?.parse().unwrap_or(LinkKind::Wikilink),
+                    line: r.get(3)?,
+                    col: r.get(4)?,
+                    context: r.get(5)?,
+                })
+            })?;
+            for row in found {
+                let row = row?;
+                if let Ok(id) = NoteId::try_from(row.source.clone()) {
+                    rows.push((row, id));
+                }
+            }
+        }
+        rows.sort_by(|(a, _), (b, _)| {
+            a.title
+                .to_lowercase()
+                .cmp(&b.title.to_lowercase())
+                .then_with(|| a.source.cmp(&b.source))
+                .then(a.line.cmp(&b.line))
+                .then(a.col.cmp(&b.col))
+        });
+        rows.dedup_by(|(a, _), (b, _)| a.source == b.source && a.line == b.line && a.col == b.col);
+        Ok(rows
+            .into_iter()
+            .map(|(r, source)| Backlink {
+                source,
+                source_title: r.title,
+                kind: r.kind,
+                line: r.line,
+                context: r.context,
+                workspace: None,
             })
             .collect())
     }

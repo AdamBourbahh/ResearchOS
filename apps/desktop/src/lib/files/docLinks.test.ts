@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../ipc/notes", () => ({ noteResolve: vi.fn() }));
+vi.mock("../../ipc/notes", () => ({ noteLocate: vi.fn() }));
 import { docOptions, resolveDocPath } from "./docLinks";
 
 describe("document links", () => {

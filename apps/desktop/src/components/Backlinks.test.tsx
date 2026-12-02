@@ -12,12 +12,14 @@ vi.mock("../ipc/notes", () => ({ noteRead, notesList: vi.fn() }));
 
 import { emitApp } from "../lib/bus";
 import { usePanes } from "../stores/panes";
+import { useSubjects } from "../stores/subjects";
+import { useWorkspace } from "../stores/workspace";
 import { Backlinks, buildRows } from "./Backlinks";
 
 const LINKED: Backlink[] = [
-  { source: "lab/alpha", sourceTitle: "Alpha", kind: "wikilink", line: 3, context: "see [[Target]] for details" },
-  { source: "lab/alpha", sourceTitle: "Alpha", kind: "wikilink", line: 9, context: "again [[Target|alias]]" },
-  { source: "lab/beta", sourceTitle: "Beta", kind: "wikilink", line: 1, context: "[[Other]] and [[Target]]" },
+  { source: "lab/alpha", sourceTitle: "Alpha", kind: "wikilink", line: 3, context: "see [[Target]] for details", workspace: null },
+  { source: "lab/alpha", sourceTitle: "Alpha", kind: "wikilink", line: 9, context: "again [[Target|alias]]", workspace: null },
+  { source: "lab/beta", sourceTitle: "Beta", kind: "wikilink", line: 1, context: "[[Other]] and [[Target]]", workspace: null },
 ];
 const UNLINKED: UnlinkedMention[] = [{ source: "lab/gamma", sourceTitle: "Gamma", line: 12, matched: "target", context: "the target idea" }];
 
@@ -57,6 +59,20 @@ describe("Backlinks", () => {
     const s = usePanes.getState();
     expect(s.root.type === "leaf" && s.root.content).toEqual({ kind: "note", id: "lab/alpha" });
     expect(s.reveal).toMatchObject({ noteId: "lab/alpha", at: 9 });
+  });
+
+  it("labels a backlink from another subject and keeps it apart from a same-named local source", async () => {
+    useWorkspace.setState({ recents: [{ id: "physics-1", name: "Physics", kind: "course", subject: "Physics", root: "/lib/Physics", lastOpened: 0, available: true }] });
+    useSubjects.setState({ subjects: [{ name: "Physics", color: "#5db5e8" }], groups: [], loaded: true });
+    linksBacklinks.mockResolvedValue([
+      ...LINKED,
+      { source: "lab/alpha", sourceTitle: "Alpha", kind: "wikilink", line: 2, context: "see [[Algebra:Target]]", workspace: "physics-1" },
+    ]);
+    render(<Backlinks noteId="notes/target" title="Target" />);
+    expect(await screen.findByText("4 linked")).toBeInTheDocument();
+    expect(screen.getAllByText("Alpha")).toHaveLength(2);
+    expect(screen.getByText("Physics")).toBeInTheDocument();
+    expect([...document.querySelectorAll("mark")].map((m) => m.textContent)).toContain("[[Algebra:Target]]");
   });
 
   it("refreshes after index events and own saves, ignoring stale responses", async () => {

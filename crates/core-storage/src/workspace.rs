@@ -97,6 +97,21 @@ pub fn create_workspace(root: &Path, name: &str, kind: WorkspaceKind) -> Result<
     })
 }
 
+/// Rewrite `.researchos/workspace.toml` of the workspace at `root`.
+pub fn save_config(root: &Path, config: &WorkspaceConfig) -> Result<()> {
+    let path = root.join(WORKSPACE_CONFIG_PATH);
+    if !path.is_file() {
+        return Err(StorageError::NotFound(format!(
+            "no workspace at {}",
+            root.display()
+        )));
+    }
+    let tmp = path.with_extension("toml.tmp");
+    fs::write(&tmp, toml::to_string_pretty(config)?)?;
+    fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
 /// Open an existing workspace; `last_opened` is set to now.
 pub fn open_workspace(root: &Path) -> Result<Workspace> {
     let config_path = root.join(WORKSPACE_CONFIG_PATH);

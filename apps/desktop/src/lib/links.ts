@@ -102,7 +102,12 @@ export function linkSegments(context: string, names: readonly string[], kind: "w
   const want: LinkKind = kind === "cite" ? "citation" : kind === "transclude" ? "transclusion" : "wikilink";
   const toks = scanLinks(context).filter((t) => t.kind === want);
   const lower = names.map((n) => n.toLowerCase());
-  const named = toks.filter((t) => lower.includes(splitTarget(t.target).page.toLowerCase()) || lower.includes(t.target.toLowerCase()));
+  const named = toks.filter((t) => {
+    const page = splitTarget(t.target).page.toLowerCase();
+    // `[[Subject:Note]]` links into another workspace name the note after the colon.
+    const unqualified = page.slice(page.indexOf(":") + 1).trim();
+    return lower.includes(page) || lower.includes(unqualified) || lower.includes(t.target.toLowerCase());
+  });
   return segments(context, (named.length ? named : toks).map((t) => ({ from: t.from, to: t.to })));
 }
 

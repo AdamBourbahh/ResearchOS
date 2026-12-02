@@ -6,12 +6,13 @@ import type { SearchHit } from "../bindings/SearchHit";
 const searchQuery = vi.hoisted(() => vi.fn());
 const noteRead = vi.hoisted(() => vi.fn());
 const filesList = vi.hoisted(() => vi.fn());
+const ws = vi.hoisted(() => ({ workspaceOpen: vi.fn(), workspaceList: vi.fn(), workspaceEvents: vi.fn(), indexStatus: vi.fn(), notesList: vi.fn() }));
 vi.mock("../ipc/files", () => ({ filesList, filesTags: vi.fn().mockResolvedValue([]) }));
 vi.mock("../ipc/search", () => ({ searchQuery }));
-vi.mock("../ipc/notes", () => ({ noteRead, notesList: vi.fn() }));
+vi.mock("../ipc/notes", () => ({ noteRead, notesList: ws.notesList }));
 vi.mock("../ipc/workspace", () => ({
-  pickFolder: vi.fn(), workspaceList: vi.fn(), workspaceCurrent: vi.fn(), workspaceCreate: vi.fn(),
-  workspaceOpen: vi.fn(), workspaceForget: vi.fn(), workspaceEvents: vi.fn(), indexStatus: vi.fn(),
+  pickFolder: vi.fn(), workspaceList: ws.workspaceList, workspaceCurrent: vi.fn(), workspaceCreate: vi.fn(),
+  workspaceOpen: ws.workspaceOpen, workspaceForget: vi.fn(), workspaceEvents: ws.workspaceEvents, indexStatus: ws.indexStatus,
   commandsRegister: vi.fn(), appReady: vi.fn(),
 }));
 
@@ -19,13 +20,15 @@ import { useAgentContext } from "../stores/agentContext";
 import { useFiles } from "../stores/files";
 import { usePalette } from "../stores/palette";
 import { usePanes } from "../stores/panes";
+import { useSubjects } from "../stores/subjects";
 import { useTheme } from "../stores/theme";
+import { useWorkspace } from "../stores/workspace";
 import { Palette } from "./Palette";
 
 const HITS: SearchHit[] = [
-  { kind: "note", refId: "lab/alpha", title: "Alpha notes", snippet: "about priors", titleMatches: [0, 1], score: 9 },
-  { kind: "note", refId: "lab/beta", title: "Beta", snippet: null, titleMatches: [], score: 8 },
-  { kind: "command", refId: "theme.toggle", title: "Toggle light/dark theme", snippet: null, titleMatches: [], score: 7 },
+  { kind: "note", refId: "lab/alpha", title: "Alpha notes", snippet: "about priors", titleMatches: [0, 1], score: 9, workspace: null },
+  { kind: "note", refId: "lab/beta", title: "Beta", snippet: null, titleMatches: [], score: 8, workspace: null },
+  { kind: "command", refId: "theme.toggle", title: "Toggle light/dark theme", snippet: null, titleMatches: [], score: 7, workspace: null },
 ];
 
 describe("Palette", () => {
@@ -106,6 +109,33 @@ describe("Palette", () => {
     await waitFor(() => expect([...useFiles.getState().sel.selected]).toEqual(["papers/a.pdf"]));
     expect(useFiles.getState().folder).toBe("papers");
     expect(noteRead).not.toHaveBeenCalled();
+  });
+
+  it("searches the whole library and opens a note of another subject in its workspace", async () => {
+    const physics = { id: "physics-1", name: "Physics", kind: "course" as const, subject: "Physics", root: "/lib/Physics", lastOpened: 0, available: true };
+    const opened = { id: "physics-1", root: "/lib/Physics", config: { version: 1, name: "Physics", kind: "course" as const, subject: "Physics", gitRepo: null, agentRules: { systemPrompt: null, allowWriteTools: false, denyPaths: [] }, env: {} }, lastOpened: 1 };
+    useWorkspace.setState({ recents: [physics], current: null });
+    useSubjects.setState({ subjects: [{ name: "Physics", color: "#5db5e8" }], groups: [], loaded: true });
+    ws.workspaceOpen.mockResolvedValue(opened);
+    ws.workspaceList.mockResolvedValue([physics]);
+    ws.workspaceEvents.mockResolvedValue(undefined);
+    ws.indexStatus.mockResolvedValue(null);
+    ws.notesList.mockResolvedValue([]);
+    searchQuery.mockResolvedValue([{ kind: "note", refId: "notes/waves", title: "Waves", snippet: null, titleMatches: [], score: 9, workspace: "physics-1" }]);
+    const user = userEvent.setup();
+    render(<Palette />);
+    usePalette.getState().show();
+    await user.keyboard("waves");
+    await waitFor(() => expect(searchQuery).toHaveBeenLastCalledWith(expect.objectContaining({ text: "waves" }), "library"));
+    expect(await screen.findByText("Physics")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /pin/i })).toBeNull();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(ws.workspaceOpen).toHaveBeenCalledWith("/lib/Physics"));
+    await waitFor(() => {
+      const root = usePanes.getState().root;
+      expect(root.type === "leaf" && root.content).toEqual({ kind: "note", id: "notes/waves" });
+    });
+    expect(useWorkspace.getState().current?.id).toBe("physics-1");
   });
 
   it("Escape closes", async () => {

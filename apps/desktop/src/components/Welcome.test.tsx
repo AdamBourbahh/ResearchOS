@@ -21,7 +21,7 @@ import { useUi } from "../stores/ui";
 import { Welcome } from "./Welcome";
 
 const ws = (o: Partial<WorkspaceSummary>): WorkspaceSummary => ({
-  id: "lab", name: "Lab", kind: "research", root: "C:/lab", lastOpened: Date.now(), available: true, ...o,
+  id: "lab", name: "Lab", kind: "research", subject: null, root: "C:/lab", lastOpened: Date.now(), available: true, ...o,
 });
 const created = { id: "new", root: "C:/work/proj", config: { name: "Proj", kind: "project" }, lastOpened: 0 };
 

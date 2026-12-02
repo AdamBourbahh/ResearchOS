@@ -94,7 +94,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
 
     refreshRecents: async () => {
       try {
-        set({ recents: withoutInbox(await workspaceList()) });
+        const recents = withoutInbox(await workspaceList());
+        set({ recents });
+        // A subject rename renames its workspace on disk; keep the open one in step.
+        const cur = get().current;
+        const fresh = cur && recents.find((w) => w.id === cur.id);
+        if (cur && fresh && (fresh.name !== cur.config.name || (fresh.subject ?? null) !== (cur.config.subject ?? null))) {
+          set({ current: { ...cur, config: { ...cur.config, name: fresh.name, subject: fresh.subject } } });
+        }
       } catch (e) {
         reportError(e);
       }

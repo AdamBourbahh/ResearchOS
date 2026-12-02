@@ -41,14 +41,15 @@ pub use learning::*;
 pub use library::{DEFAULT_LIBRARY_DIR, LibraryInfo, SyncConflict, SyncTool};
 pub use links::{
     Backlink, CompletionItem, CompletionKind, CompletionQuery, GraphData, GraphEdge, GraphNode,
-    GraphNodeKind, GraphScope, LinkKind, NoteCreate, NoteSaved, NoteWrite, UnlinkedMention,
+    GraphNodeKind, GraphScope, LinkKind, NoteCreate, NoteRef, NoteSaved, NoteWrite,
+    UnlinkedMention,
 };
 pub use literature::*;
 pub use paper::{Author, Highlight, Paper, Rect};
 pub use refs::EntityRef;
 pub use search::{
     CommandEntry, IndexEvent, IndexStats, NoteContent, NoteSummary, SearchHit, SearchKind,
-    SearchQuery,
+    SearchQuery, SearchScope,
 };
 pub use sota::{CellValue, SotaColumn, SotaColumnType, SotaMatrix, SotaRow};
 pub use workspace::{

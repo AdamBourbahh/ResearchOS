@@ -78,6 +78,9 @@ pub struct WorkspaceConfig {
     pub name: String,
     #[serde(default)]
     pub kind: WorkspaceKind,
+    /// Subject of the shared catalog this workspace belongs to (one workspace per subject).
+    #[serde(default)]
+    pub subject: Option<String>,
     /// Linked Git repository (path or remote URL) used for commit pinning.
     #[serde(default)]
     pub git_repo: Option<String>,
@@ -100,6 +103,7 @@ impl WorkspaceConfig {
             version: Self::CURRENT_VERSION,
             name: name.into(),
             kind,
+            subject: None,
             git_repo: None,
             agent_rules: AgentRules::default(),
             env: BTreeMap::new(),
@@ -128,6 +132,9 @@ pub struct WorkspaceSummary {
     pub id: WorkspaceId,
     pub name: String,
     pub kind: WorkspaceKind,
+    /// Subject this workspace belongs to, if any.
+    #[serde(default)]
+    pub subject: Option<String>,
     /// Absolute path of the workspace folder.
     pub root: String,
     #[ts(type = "number")]
@@ -147,6 +154,7 @@ impl From<&Workspace> for WorkspaceSummary {
             id: w.id.clone(),
             name: w.config.name.clone(),
             kind: w.config.kind,
+            subject: w.config.subject.clone(),
             root: w.root.clone(),
             last_opened: w.last_opened,
             available: true,
@@ -187,6 +195,7 @@ version = 1
 name = "ViT ablations"
 kind = "research"
 gitRepo = "../vit-code"
+subject = "Computer vision"
 
 [agentRules]
 systemPrompt = "Cite every claim."
@@ -198,6 +207,7 @@ CUDA_VISIBLE_DEVICES = "0"
 "#;
         let cfg: WorkspaceConfig = toml::from_str(src).expect("toml");
         assert_eq!(cfg.kind, WorkspaceKind::Research);
+        assert_eq!(cfg.subject.as_deref(), Some("Computer vision"));
         assert!(cfg.agent_rules.allow_write_tools);
         assert_eq!(cfg.env["CUDA_VISIBLE_DEVICES"], "0");
         let again: WorkspaceConfig =

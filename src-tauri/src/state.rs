@@ -301,6 +301,8 @@ pub struct AppState {
     pub inbox: std::sync::OnceLock<Arc<core_storage::Inbox>>,
     /// Folder holding every workspace and the Inbox (see library.rs).
     pub library: RwLock<PathBuf>,
+    /// Indexes of the workspaces that are not open (library search, links and graph).
+    pub library_indexes: core_storage::library_index::LibraryIndexes,
 }
 
 impl std::fmt::Debug for AppState {
@@ -347,6 +349,7 @@ impl AppState {
             sink: EventSink::default(),
             boot: Mutex::new(None),
             inbox: std::sync::OnceLock::new(),
+            library_indexes: core_storage::library_index::LibraryIndexes::new(),
         }
     }
     #[cfg(test)]

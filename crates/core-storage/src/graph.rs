@@ -4,7 +4,9 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use core_domain::{GraphData, GraphEdge, GraphNode, GraphNodeKind, GraphScope, LinkKind};
+use core_domain::{
+    GraphData, GraphEdge, GraphNode, GraphNodeKind, GraphScope, LinkKind, WorkspaceId,
+};
 use rayon::prelude::*;
 use rusqlite::Connection;
 
@@ -22,12 +24,29 @@ struct RawNode {
     id: String,
     title: String,
     kind: GraphNodeKind,
+    /// Lowercased link target of a `Missing` node.
+    key: Option<String>,
+    workspace: Option<WorkspaceId>,
 }
 
 struct RawGraph {
     nodes: Vec<RawNode>,
     edges: Vec<(u32, u32, LinkKind)>,
     note_index: HashMap<String, u32>,
+    /// Best note per resolution key.
+    by_key: HashMap<String, u32>,
+    /// Unresolved `label:target` links (they look like typed embeds): (source, key, kind).
+    /// Left out of a workspace graph; the library graph resolves them across workspaces.
+    qualified: Vec<(u32, String, LinkKind)>,
+}
+
+/// One workspace of the library graph.
+pub struct GraphPart<'a> {
+    /// `None` for the open workspace.
+    pub workspace: Option<WorkspaceId>,
+    /// Lowercased names a link can use to point into this workspace (`[[label:note]]`).
+    pub labels: Vec<String>,
+    pub index: &'a Index,
 }
 
 /// `chart:exp`, `sota:name`, `hypothesis:H-01`: live embeds, not notes to be written.
@@ -56,6 +75,8 @@ fn load_raw(index: &Index, conn: &Connection) -> Result<RawGraph> {
                 id,
                 title,
                 kind: GraphNodeKind::Note,
+                key: None,
+                workspace: None,
             });
         }
     }
@@ -96,6 +117,7 @@ fn load_raw(index: &Index, conn: &Connection) -> Result<RawGraph> {
         .collect();
 
     let mut edges: Vec<(u32, u32, LinkKind)> = Vec::new();
+    let mut qualified: Vec<(u32, String, LinkKind)> = Vec::new();
     let mut seen: HashSet<(u32, u32, LinkKind)> = HashSet::new();
     let mut paper_nodes: HashMap<String, u32> = HashMap::new();
     let mut missing_nodes: HashMap<String, u32> = HashMap::new();
@@ -130,6 +152,8 @@ fn load_raw(index: &Index, conn: &Connection) -> Result<RawGraph> {
                         id: format!("@{key}"),
                         title: (*label).to_owned(),
                         kind: GraphNodeKind::Paper,
+                        key: None,
+                        workspace: None,
                     });
                     u32::try_from(nodes.len() - 1).unwrap_or(NONE)
                 })
@@ -137,12 +161,18 @@ fn load_raw(index: &Index, conn: &Connection) -> Result<RawGraph> {
             LinkKind::Wikilink | LinkKind::Transclude => {
                 match by_key.get(&dst_key).map(|&(_, i)| i) {
                     Some(t) => t,
-                    None if is_typed_target(&dst) || dst_key.is_empty() => continue,
-                    None => *missing_nodes.entry(dst_key).or_insert_with(|| {
+                    None if dst_key.is_empty() => continue,
+                    None if is_typed_target(&dst) => {
+                        qualified.push((src, dst_key, kind));
+                        continue;
+                    }
+                    None => *missing_nodes.entry(dst_key.clone()).or_insert_with(|| {
                         nodes.push(RawNode {
                             id: dst.clone(),
                             title: dst.clone(),
                             kind: GraphNodeKind::Missing,
+                            key: Some(dst_key),
+                            workspace: None,
                         });
                         u32::try_from(nodes.len() - 1).unwrap_or(NONE)
                     }),
@@ -157,6 +187,8 @@ fn load_raw(index: &Index, conn: &Connection) -> Result<RawGraph> {
         nodes,
         edges,
         note_index,
+        by_key: by_key.into_iter().map(|(k, (_, i))| (k, i)).collect(),
+        qualified,
     })
 }
 
@@ -188,14 +220,16 @@ fn neighbourhood(n: usize, edges: &[(u32, u32, LinkKind)], start: u32, depth: u3
 impl Index {
     /// Notes (plus cited papers and unresolved link targets) and their links, with a
     /// force-directed layout. `Local` is the BFS neighbourhood (both directions) of a note.
+    /// `Library` needs the other workspaces and is answered by [`library_graph`]; here it
+    /// is the same as `Global`.
     pub fn graph(&self, scope: &GraphScope) -> Result<GraphData> {
         let raw = {
             let reader = self.reader.lock();
             load_raw(self, &reader)?
         };
         let n = raw.nodes.len();
-        let mut keep = match scope {
-            GraphScope::Global => vec![true; n],
+        let keep = match scope {
+            GraphScope::Global | GraphScope::Library => vec![true; n],
             GraphScope::Local { note, depth } => {
                 let start = *raw
                     .note_index
@@ -206,79 +240,185 @@ impl Index {
         };
         let centre = match scope {
             GraphScope::Local { note, .. } => raw.note_index.get(note.as_str()).copied(),
-            GraphScope::Global => None,
+            GraphScope::Global | GraphScope::Library => None,
         };
+        Ok(lay_out(&raw.nodes, &raw.edges, keep, centre))
+    }
+}
 
-        let mut truncated = false;
-        let kept_count = keep.iter().filter(|k| **k).count();
-        if kept_count > GraphData::MAX_NODES {
-            truncated = true;
-            let mut degree = vec![0_u32; n];
-            for &(a, b, _) in &raw.edges {
-                if keep[a as usize] && keep[b as usize] {
-                    degree[a as usize] += 1;
-                    degree[b as usize] += 1;
-                }
-            }
-            let mut order: Vec<usize> = (0..n).filter(|&i| keep[i]).collect();
-            order.sort_by(|&a, &b| {
-                let pin = |i: usize| centre.is_some_and(|c| c as usize == i);
-                pin(b)
-                    .cmp(&pin(a))
-                    .then(degree[b].cmp(&degree[a]))
-                    .then_with(|| raw.nodes[a].id.cmp(&raw.nodes[b].id))
-            });
-            keep = vec![false; n];
-            for &i in order.iter().take(GraphData::MAX_NODES) {
-                keep[i] = true;
+/// Where an unresolved link target `key` of part `from` points in the library: a
+/// `label:note` target names a workspace, a plain target must belong to exactly one other
+/// workspace.
+fn resolve_across(
+    parts: &[GraphPart<'_>],
+    raws: &[RawGraph],
+    from: usize,
+    key: &str,
+) -> Option<(usize, u32)> {
+    for (j, part) in parts.iter().enumerate() {
+        for label in &part.labels {
+            if let Some(rest) = key
+                .strip_prefix(label.as_str())
+                .and_then(|r| r.strip_prefix(':'))
+                && let Some(&t) = raws[j].by_key.get(rest.trim())
+            {
+                return Some((j, t));
             }
         }
+    }
+    let mut owners = raws
+        .iter()
+        .enumerate()
+        .filter(|(j, _)| *j != from)
+        .filter_map(|(j, r)| r.by_key.get(key).map(|&t| (j, t)));
+    let first = owners.next()?;
+    owners.next().is_none().then_some(first)
+}
 
-        // Renumber the kept nodes in their original (deterministic) order.
-        let mut new_index = vec![NONE; n];
-        let mut order: Vec<usize> = Vec::with_capacity(GraphData::MAX_NODES.min(n));
-        for (i, k) in keep.iter().enumerate() {
-            if *k {
-                new_index[i] = u32::try_from(order.len()).unwrap_or(NONE);
-                order.push(i);
+/// Every note of every workspace in `parts` with the links between them (cross-workspace
+/// links resolved by [`resolve_across`]), laid out together.
+pub fn library_graph(parts: &[GraphPart<'_>]) -> Result<GraphData> {
+    let raws: Vec<RawGraph> = parts
+        .par_iter()
+        .map(|p| {
+            let reader = p.index.reader.lock();
+            let mut raw = load_raw(p.index, &reader)?;
+            for node in &mut raw.nodes {
+                node.workspace.clone_from(&p.workspace);
             }
-        }
-        let edges: Vec<GraphEdge> = raw
-            .edges
-            .iter()
-            .filter(|(a, b, _)| keep[*a as usize] && keep[*b as usize])
-            .map(|&(a, b, kind)| GraphEdge {
-                source: new_index[a as usize],
-                target: new_index[b as usize],
-                kind,
-            })
-            .collect();
-        let mut degree = vec![0_u32; order.len()];
-        for e in &edges {
-            degree[e.source as usize] += 1;
-            degree[e.target as usize] += 1;
-        }
-        let ids: Vec<&str> = order.iter().map(|&i| raw.nodes[i].id.as_str()).collect();
-        let pairs: Vec<(u32, u32)> = edges.iter().map(|e| (e.source, e.target)).collect();
-        let positions = layout(&ids, &pairs);
-        let nodes = order
-            .iter()
-            .zip(&positions)
-            .zip(&degree)
-            .map(|((&i, p), &degree)| GraphNode {
-                id: raw.nodes[i].id.clone(),
-                title: raw.nodes[i].title.clone(),
-                kind: raw.nodes[i].kind,
-                x: p[0],
-                y: p[1],
-                degree,
-            })
-            .collect();
-        Ok(GraphData {
-            nodes,
-            edges,
-            truncated,
+            Ok(raw)
         })
+        .collect::<Result<_>>()?;
+
+    let mut nodes: Vec<RawNode> = Vec::new();
+    let mut map: Vec<Vec<u32>> = Vec::with_capacity(raws.len());
+    let mut deferred: Vec<(usize, usize, (usize, u32))> = Vec::new();
+    for (i, raw) in raws.iter().enumerate() {
+        let mut local = vec![NONE; raw.nodes.len()];
+        for (idx, node) in raw.nodes.iter().enumerate() {
+            let target = node
+                .key
+                .as_deref()
+                .filter(|_| node.kind == GraphNodeKind::Missing)
+                .and_then(|key| resolve_across(parts, &raws, i, key));
+            if let Some(target) = target {
+                deferred.push((i, idx, target));
+                continue;
+            }
+            local[idx] = u32::try_from(nodes.len()).unwrap_or(NONE);
+            nodes.push(RawNode {
+                id: node.id.clone(),
+                title: node.title.clone(),
+                kind: node.kind,
+                key: None,
+                workspace: node.workspace.clone(),
+            });
+        }
+        map.push(local);
+    }
+    for (i, idx, (j, t)) in deferred {
+        map[i][idx] = map[j][t as usize];
+    }
+
+    let mut edges: Vec<(u32, u32, LinkKind)> = Vec::new();
+    let mut seen: HashSet<(u32, u32, LinkKind)> = HashSet::new();
+    let mut push = |a: u32, b: u32, kind: LinkKind| {
+        if a != NONE && b != NONE && a != b && seen.insert((a, b, kind)) {
+            edges.push((a, b, kind));
+        }
+    };
+    for (i, raw) in raws.iter().enumerate() {
+        for &(a, b, kind) in &raw.edges {
+            push(map[i][a as usize], map[i][b as usize], kind);
+        }
+        for (src, key, kind) in &raw.qualified {
+            if let Some((j, t)) = resolve_across(parts, &raws, i, key) {
+                push(map[i][*src as usize], map[j][t as usize], *kind);
+            }
+        }
+    }
+    let keep = vec![true; nodes.len()];
+    Ok(lay_out(&nodes, &edges, keep, None))
+}
+
+/// Cap `keep` at `GraphData::MAX_NODES` (highest degree first, `centre` pinned), renumber the
+/// kept nodes and lay them out.
+fn lay_out(
+    raw_nodes: &[RawNode],
+    raw_edges: &[(u32, u32, LinkKind)],
+    mut keep: Vec<bool>,
+    centre: Option<u32>,
+) -> GraphData {
+    let n = raw_nodes.len();
+    let mut truncated = false;
+    let kept_count = keep.iter().filter(|k| **k).count();
+    if kept_count > GraphData::MAX_NODES {
+        truncated = true;
+        let mut degree = vec![0_u32; n];
+        for &(a, b, _) in raw_edges {
+            if keep[a as usize] && keep[b as usize] {
+                degree[a as usize] += 1;
+                degree[b as usize] += 1;
+            }
+        }
+        let mut order: Vec<usize> = (0..n).filter(|&i| keep[i]).collect();
+        order.sort_by(|&a, &b| {
+            let pin = |i: usize| centre.is_some_and(|c| c as usize == i);
+            pin(b)
+                .cmp(&pin(a))
+                .then(degree[b].cmp(&degree[a]))
+                .then_with(|| raw_nodes[a].id.cmp(&raw_nodes[b].id))
+        });
+        keep = vec![false; n];
+        for &i in order.iter().take(GraphData::MAX_NODES) {
+            keep[i] = true;
+        }
+    }
+
+    // Renumber the kept nodes in their original (deterministic) order.
+    let mut new_index = vec![NONE; n];
+    let mut order: Vec<usize> = Vec::with_capacity(GraphData::MAX_NODES.min(n));
+    for (i, k) in keep.iter().enumerate() {
+        if *k {
+            new_index[i] = u32::try_from(order.len()).unwrap_or(NONE);
+            order.push(i);
+        }
+    }
+    let edges: Vec<GraphEdge> = raw_edges
+        .iter()
+        .filter(|(a, b, _)| keep[*a as usize] && keep[*b as usize])
+        .map(|&(a, b, kind)| GraphEdge {
+            source: new_index[a as usize],
+            target: new_index[b as usize],
+            kind,
+        })
+        .collect();
+    let mut degree = vec![0_u32; order.len()];
+    for e in &edges {
+        degree[e.source as usize] += 1;
+        degree[e.target as usize] += 1;
+    }
+    let ids: Vec<&str> = order.iter().map(|&i| raw_nodes[i].id.as_str()).collect();
+    let pairs: Vec<(u32, u32)> = edges.iter().map(|e| (e.source, e.target)).collect();
+    let positions = layout(&ids, &pairs);
+    let nodes = order
+        .iter()
+        .zip(&positions)
+        .zip(&degree)
+        .map(|((&i, p), &degree)| GraphNode {
+            id: raw_nodes[i].id.clone(),
+            title: raw_nodes[i].title.clone(),
+            kind: raw_nodes[i].kind,
+            x: p[0],
+            y: p[1],
+            degree,
+            workspace: raw_nodes[i].workspace.clone(),
+        })
+        .collect();
+    GraphData {
+        nodes,
+        edges,
+        truncated,
     }
 }
 

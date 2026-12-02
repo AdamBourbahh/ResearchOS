@@ -285,6 +285,7 @@ impl Literature {
                 x,
                 y,
                 degree: degree[&p.cite_key],
+                workspace: None,
             })
             .collect();
         Ok(CitationGraph {

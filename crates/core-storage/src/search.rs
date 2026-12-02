@@ -148,6 +148,7 @@ impl Index {
                     snippet: c.snippet,
                     title_matches: c.title_matches,
                     score,
+                    workspace: None,
                 }
             })
             .collect();
@@ -168,6 +169,7 @@ impl Index {
                     snippet: None,
                     title_matches: Vec::new(),
                     score: 0.0,
+                    workspace: None,
                 });
             }
         }
@@ -191,6 +193,7 @@ impl Index {
                     snippet: None,
                     title_matches: Vec::new(),
                     score: 0.0,
+                    workspace: None,
                 });
             }
         }

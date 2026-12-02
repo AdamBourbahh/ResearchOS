@@ -1,8 +1,9 @@
 import type { NoteContent } from "../bindings/NoteContent";
+import type { WorkspaceId } from "../bindings/WorkspaceId";
 import { toIpcError } from "../ipc/core";
-import { noteCreate, noteResolve } from "../ipc/notes";
+import { noteCreate, noteLocate } from "../ipc/notes";
 import { embedTypeOf, splitTarget, type LinkToken } from "./links";
-import { usePanes } from "../stores/panes";
+import { usePanes, type Reveal } from "../stores/panes";
 import { notify, reportError } from "../stores/toast";
 import { useWorkspace } from "../stores/workspace";
 import { chartRequest } from "./labEmbed";
@@ -22,6 +23,20 @@ export async function createNote(title: string, folder: string | null = null): P
     reportError(toIpcError(e));
     return null;
   }
+}
+
+/** Open a note of the open workspace (`workspace` null), or switch to its workspace first. */
+export async function openNoteIn(workspace: WorkspaceId | null, id: string, at?: Reveal["at"]): Promise<void> {
+  const ws = useWorkspace.getState();
+  if (workspace && workspace !== ws.current?.id) {
+    const target = ws.recents.find((w) => w.id === workspace && w.available);
+    if (!target) {
+      notify("That workspace is not available on this device");
+      return;
+    }
+    if (!(await ws.open(target.root))) return;
+  }
+  await usePanes.getState().openNote(id, at);
 }
 
 /** Offer to create a note that does not exist yet. */
@@ -66,9 +81,14 @@ export async function followLink(tok: Pick<LinkToken, "kind" | "target">, source
   }
   try {
     const { page, heading } = splitTarget(tok.target);
-    const id = page ? await noteResolve(tok.target) : source;
-    if (id) await usePanes.getState().openNote(id, heading ? { section: heading } : undefined);
-    else if (page) offerCreate(page);
+    const at = heading ? { section: heading } : undefined;
+    if (!page) {
+      if (source) await usePanes.getState().openNote(source, at);
+      return;
+    }
+    const found = await noteLocate(tok.target);
+    if (found) await openNoteIn(found.workspace, found.id, at);
+    else offerCreate(page);
   } catch (e) {
     reportError(e);
   }

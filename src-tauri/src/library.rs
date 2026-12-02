@@ -59,15 +59,23 @@ fn io(e: impl std::fmt::Display) -> IpcError {
 }
 
 /// Registry recents plus every workspace found in the library (never opened on this device
-/// yet: `last_opened` 0), most recent first.
+/// yet: `last_opened` 0), most recent first. Names and subjects of library workspaces are
+/// read from disk (they change when a subject is renamed or synced from another device).
 pub fn list_workspaces(state: &AppState) -> Vec<WorkspaceSummary> {
     let mut list = state.registry.lock().list();
     let root = state.library.read().clone();
     for ws in library::discover(&root) {
-        if !list.iter().any(|known| known.id == ws.id) {
-            let mut summary = WorkspaceSummary::from(&ws);
-            summary.last_opened = 0;
-            list.push(summary);
+        match list.iter_mut().find(|known| known.id == ws.id) {
+            Some(known) => {
+                known.name.clone_from(&ws.config.name);
+                known.kind = ws.config.kind;
+                known.subject.clone_from(&ws.config.subject);
+            }
+            None => {
+                let mut summary = WorkspaceSummary::from(&ws);
+                summary.last_opened = 0;
+                list.push(summary);
+            }
         }
     }
     list

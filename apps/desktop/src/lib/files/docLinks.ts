@@ -1,7 +1,7 @@
 import type { MarkdownOptions } from "../../components/agent/Markdown";
-import { noteResolve } from "../../ipc/notes";
-import { usePanes } from "../../stores/panes";
+import { noteLocate } from "../../ipc/notes";
 import { notify, reportError } from "../../stores/toast";
+import { openNoteIn } from "../noteActions";
 import { parentOf } from "./path";
 import { fileUrl } from "./url";
 
@@ -38,8 +38,8 @@ export function docOptions(docPath: string): MarkdownOptions {
       return path ? fileUrl(path) : null;
     },
     onWikilink: (target) => {
-      void noteResolve(target.split("#")[0] ?? target).then((id) => {
-        if (id) void usePanes.getState().openNote(id);
+      void noteLocate(target.split("#")[0] ?? target).then((found) => {
+        if (found) void openNoteIn(found.workspace, found.id);
         else notify(`No note called "${target}" yet`);
       }, reportError);
     },

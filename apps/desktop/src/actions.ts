@@ -1,3 +1,4 @@
+import { SUBJECT_OPEN_PREFIX } from "./commands";
 import { PALETTE_COMMAND } from "./keymap";
 import { nf } from "./lib/format";
 import { pickFolder } from "./ipc/workspace";
@@ -31,6 +32,13 @@ export async function openWorkspaceDialog(): Promise<void> {
 export function runCommand(id: string): void {
   const hasWorkspace = useWorkspace.getState().current !== null;
   const panes = usePanes.getState();
+  if (id.startsWith(SUBJECT_OPEN_PREFIX)) {
+    const { recents, current, open } = useWorkspace.getState();
+    const target = recents.find((w) => w.id === id.slice(SUBJECT_OPEN_PREFIX.length));
+    if (!target) notify("That subject workspace is not available on this device");
+    else if (target.id !== current?.id) void open(target.root);
+    return;
+  }
   switch (id) {
     case PALETTE_COMMAND: {
       const p = usePalette.getState();
@@ -120,6 +128,9 @@ export function runCommand(id: string): void {
       break;
     case "graph.global":
       if (hasWorkspace) panes.showGraph({ type: "global" });
+      break;
+    case "graph.library":
+      if (hasWorkspace) panes.showGraph({ type: "library" });
       break;
     case "lab.runs":
       if (hasWorkspace) panes.showLab("runs");
